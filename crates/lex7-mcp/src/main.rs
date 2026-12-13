@@ -1,10 +1,12 @@
 use std::env;
+use std::fs::OpenOptions;
 use std::io::{self, BufRead, Read, Write};
 use std::path::PathBuf;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Result, bail};
 use lex7_core::{LexStore, mcp};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 fn main() -> Result<()> {
     let args: Vec<String> = env::args().skip(1).collect();
@@ -75,6 +77,7 @@ fn cmd_ingest(args: &[String]) -> Result<()> {
 
 fn cmd_serve(args: &[String]) -> Result<()> {
     let db = flag_value(args, "--db").unwrap_or_else(|| "data/lex7.sqlite".to_string());
+    let log_file = flag_value(args, "--log-file");
     let store = LexStore::open(&db)?;
 
     let stdin = io::stdin();
@@ -89,7 +92,7 @@ fn cmd_serve(args: &[String]) -> Result<()> {
         let req: Value = match serde_json::from_str(trimmed) {
             Ok(v) => v,
             Err(err) => {
-                let err_resp = serde_json::json!({
+                let err_resp = json!({
                     "jsonrpc": "2.0",
                     "id": null,
                     "error": { "code": -32700, "message": format!("Parse error: {err}") }
@@ -99,9 +102,38 @@ fn cmd_serve(args: &[String]) -> Result<()> {
                 continue;
             }
         };
-        if let Some(resp) = mcp::handle_request(&store, &req) {
+        let (resp_opt, trace) = mcp::handle_request_with_trace(&store, &req);
+        if let Some(resp) = resp_opt {
             writeln!(stdout, "{resp}")?;
             stdout.flush()?;
+        }
+
+        let ts_ms = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0);
+        let req_args = req.pointer("/params/arguments").cloned();
+        let entry = json!({
+            "ts_ms": ts_ms,
+            "method": trace.method,
+            "tool": trace.tool,
+            "args": req_args,
+            "latency_ms": trace.latency_ms,
+            "ok": trace.ok,
+            "response_bytes": trace.response_bytes,
+        });
+        eprintln!(
+            "[lex7-mcp] method={} tool={} latency_ms={:.2} ok={} bytes={}",
+            trace.method,
+            trace.tool.as_deref().unwrap_or("-"),
+            trace.latency_ms,
+            trace.ok,
+            trace.response_bytes
+        );
+        if let Some(ref path) = log_file {
+            if let Ok(mut f) = OpenOptions::new().create(true).append(true).open(path) {
+                let _ = writeln!(f, "{entry}");
+            }
         }
     }
     Ok(())
