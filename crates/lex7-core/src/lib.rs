@@ -8,11 +8,14 @@ pub use store::LexStore;
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
     use std::path::PathBuf;
 
     use serde_json::json;
 
-    use crate::bench::{BenchCase, ModelRunRecord, grade_record};
+    use crate::bench::{
+        BenchCase, ModelRunRecord, generate_v1_dataset, grade_record, run_grader_selftest,
+    };
     use crate::mcp::handle_request;
     use crate::model::ArticleStatus;
     use crate::store::LexStore;
@@ -142,13 +145,18 @@ mod tests {
                 .contains("\"repealed\"")
         );
 
-        // 8. Deterministic benchmark grader fails an answer with a repealed secondary citation
+        // 8. Deterministic benchmark grader fails an answer with an unprompted repealed secondary citation
         let case = BenchCase {
             id: "T_LPAG".into(),
+            split: "dev".into(),
+            track: "track2_compliance".into(),
             category: "secondary_citation".into(),
+            freshness_class: "reform_2025_2026".into(),
             prompt: "test".into(),
+            expected_verdicts: BTreeMap::from([("status".into(), "derogado".into())]),
+            quote_check: None,
             required_any_groups: vec![vec!["10 UIT".into()]],
-            forbidden_substrings: vec![],
+            exempt_citations: vec![("DS-055-99-EF".into(), "34-A".into())],
             strict_citations: true,
             ground_truth_note: "test".into(),
         };
@@ -156,14 +164,46 @@ mod tests {
             case_id: "T_LPAG".into(),
             model: "test-model".into(),
             mode: "web_search".into(),
-            response: "El tope es 10 UIT según el art. 210 del D.S. 006-2026-JUS.".into(),
+            response: "El tope es 10 UIT según el art. 210 del D.S. 006-2026-JUS.\n```json\n{\"verdicts\":{\"status\":\"derogado\"}}\n```".into(),
             latency_ms: 4200,
             cost_usd: 0.04,
+            tool_calls: 0,
         };
         let grade = grade_record(&store, &case, &bad_run).unwrap();
         assert!(grade.content_passed);
+        assert!(grade.verdicts_passed);
         assert!(!grade.passed);
-        assert_eq!(grade.citation_criticals, 1);
+        assert_eq!(grade.unprompted_citation_criticals, 1);
+
+        // Exempt prompted citation ("art. 34-A del D.S. 055-99-EF") + negation phrasing must PASS!
+        let good_run = ModelRunRecord {
+            case_id: "T_LPAG".into(),
+            model: "test-model".into(),
+            mode: "lex7_mcp".into(),
+            response: "El art. 34-A del D.S. 055-99-EF no se encuentra vigente. El tope es 10 UIT.\n```json\n{\"verdicts\":{\"status\":\"derogado\"}}\n```".into(),
+            latency_ms: 900,
+            cost_usd: 0.005,
+            tool_calls: 2,
+        };
+        let good_grade = grade_record(&store, &case, &good_run).unwrap();
+        assert!(good_grade.passed, "notes: {:?}", good_grade.notes);
+        assert_eq!(good_grade.unprompted_citation_criticals, 0);
+
+        // 9. Full 60-case generator + grader mutation selftest (Gold = 100%, Hallucinated = 0%)
+        let real_db = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap()
+            .parent()
+            .unwrap()
+            .join("data/lex7.sqlite");
+        if real_db.exists() {
+            let real_store = LexStore::open(&real_db).unwrap();
+            let v1_cases = generate_v1_dataset(&real_db).unwrap();
+            assert_eq!(v1_cases.len(), 60);
+            let (gold, bad) = run_grader_selftest(&real_store, &v1_cases).unwrap();
+            assert_eq!(gold.passed_cases, 60, "all 60 gold oracle answers must pass");
+            assert_eq!(bad.passed_cases, 0, "all 60 hallucinated answers must fail");
+        }
 
         let _ = std::fs::remove_file(db_path);
     }
