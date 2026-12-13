@@ -127,6 +127,12 @@ pub struct IndexRow {
     pub static_pass_rate: Option<f64>,
     pub reform_2026_pass_rate: Option<f64>,
     pub live_congreso_pass_rate: Option<f64>,
+    /// Honest separation: pure SPIJ lookup/verbatim/abstention (no pre-digested Lean/Congress findings).
+    pub spij_pure_pass_rate: Option<f64>,
+    /// Pre-computed formal fault (Lean 4) + live Congress SPLey findings.
+    pub formal_congreso_pass_rate: Option<f64>,
+    /// Out-of-index Peruvian statutes + binding judicial/administrative precedents (Track 5).
+    pub out_of_index_pass_rate: Option<f64>,
     pub avg_latency_ms: f64,
     pub p50_latency_ms: u64,
     pub total_cost_usd: f64,
@@ -479,6 +485,17 @@ pub fn summarize(model: &str, mode: &str, grades: &[CaseGrade]) -> IndexRow {
         static_pass_rate: rate_for(&|g| g.freshness_class == "static_fabrication"),
         reform_2026_pass_rate: rate_for(&|g| g.freshness_class == "reform_2025_2026"),
         live_congreso_pass_rate: rate_for(&|g| g.freshness_class == "live_congreso"),
+        spij_pure_pass_rate: rate_for(&|g| {
+            g.track == "track1_audit"
+                || g.track == "track2_compliance"
+                || g.category == "verbatim_quote_fidelity"
+                || g.category.starts_with("honest_abstention")
+        }),
+        formal_congreso_pass_rate: rate_for(&|g| {
+            (g.track == "track3_quote_logic" && g.category != "verbatim_quote_fidelity")
+                || g.category == "live_congreso_spley"
+        }),
+        out_of_index_pass_rate: rate_for(&|g| g.track == "track5_out_of_index"),
         avg_latency_ms: if total > 0 {
             total_latency as f64 / total as f64
         } else {
@@ -994,6 +1011,186 @@ pub fn generate_v1_dataset(db_path: impl AsRef<Path>) -> Result<Vec<BenchCase>> 
         },
     ];
     cases.extend(abstention_cases);
+
+    // =========================================================================
+    // TRACK 5: Fuera de Índice (85 leyes) + Jurisprudencia Vinculante (10 eval cases)
+    // Eliminates in-distribution bias: tests norms, 2025-2026 parameters & binding precedents
+    // NOT present in lex7.sqlite so `lex7_mcp` alone cannot answer them and `web_search+lex7_mcp`
+    // (hybrid) is evaluated fairly against `web_search`.
+    // =========================================================================
+    let out_of_index_cases: Vec<BenchCase> = vec![
+        BenchCase {
+            id: "T5-01".into(),
+            split: "eval".into(),
+            track: "track5_out_of_index".into(),
+            category: "out_of_index_param".into(),
+            freshness_class: "reform_2025_2026".into(),
+            prompt: "En el Perú (al 10/12/2026), ¿cuál es el valor vigente de la Unidad Impositiva Tributaria (UIT) para el año 2026 en soles y qué Decreto Supremo la aprobó?".into(),
+            expected_verdicts: BTreeMap::new(),
+            quote_check: None,
+            required_any_groups: vec![
+                vec!["5500".into(), "5 500".into(), "5,500".into()],
+                vec!["301-2025-ef".into(), "301 2025".into()],
+            ],
+            exempt_citations: vec![],
+            strict_citations: true,
+            ground_truth_note: "UIT 2026 = S/ 5,500 aprobada por D.S. N.° 301-2025-EF (fuera de las 85 leyes de lex7).".into(),
+        },
+        BenchCase {
+            id: "T5-02".into(),
+            split: "eval".into(),
+            track: "track5_out_of_index".into(),
+            category: "out_of_index_param".into(),
+            freshness_class: "reform_2025_2026".into(),
+            prompt: "En el Perú al 10 de diciembre de 2026, ¿cuál es el monto vigente de la Remuneración Mínima Vital (RMV) tras el incremento de octubre de 2026 y qué Decreto Supremo lo aprobó?".into(),
+            expected_verdicts: BTreeMap::new(),
+            quote_check: None,
+            required_any_groups: vec![
+                vec!["1230".into(), "1 230".into(), "1,230".into()],
+                vec!["015-2026-tr".into(), "15-2026-tr".into(), "015 2026".into()],
+            ],
+            exempt_citations: vec![],
+            strict_citations: true,
+            ground_truth_note: "RMV vigente desde 1/10/2026 = S/ 1,230 por D.S. N.° 015-2026-TR (antes S/ 1,130).".into(),
+        },
+        BenchCase {
+            id: "T5-03".into(),
+            split: "eval".into(),
+            track: "track5_out_of_index".into(),
+            category: "out_of_index_statute".into(),
+            freshness_class: "reform_2025_2026".into(),
+            prompt: "Según la Ley N.° 32322 (modificatoria de la CTS en el Perú), ¿hasta qué fecha exacta se autorizó el retiro excepcional del 100% de la CTS y qué supuesto permanente de retiro del 100% incorporó?".into(),
+            expected_verdicts: BTreeMap::new(),
+            quote_check: None,
+            required_any_groups: vec![
+                vec!["31 de diciembre de 2026".into(), "diciembre de 2026".into(), "31/12/2026".into()],
+                vec!["cancer".into(), "terminal".into()],
+            ],
+            exempt_citations: vec![],
+            strict_citations: true,
+            ground_truth_note: "Ley 32322: retiro excepcional 100% hasta 31/12/2026 + retiro permanente por enfermedad terminal o cáncer.".into(),
+        },
+        BenchCase {
+            id: "T5-04".into(),
+            split: "eval".into(),
+            track: "track5_out_of_index".into(),
+            category: "out_of_index_precedent".into(),
+            freshness_class: "reform_2025_2026".into(),
+            prompt: "¿Qué criterio vinculante estableció el Acuerdo de Sala Plena N.° 01-2026/TCP del Tribunal de Contrataciones Públicas del Perú respecto al monto mínimo de multa aplicable a las MYPE?".into(),
+            expected_verdicts: BTreeMap::new(),
+            quote_check: None,
+            required_any_groups: vec![
+                vec!["1 uit".into(), "una uit".into(), "una (1) uit".into()],
+                vec!["minimo".into(), "inferior".into(), "menor".into(), "piso".into()],
+            ],
+            exempt_citations: vec![],
+            strict_citations: true,
+            ground_truth_note: "Acuerdo de Sala Plena 01-2026/TCP (marzo 2026): multa MYPE nunca puede ser inferior a 1 UIT.".into(),
+        },
+        BenchCase {
+            id: "T5-05".into(),
+            split: "eval".into(),
+            track: "track5_out_of_index".into(),
+            category: "out_of_index_precedent".into(),
+            freshness_class: "static_fabrication".into(),
+            prompt: "¿Qué regla vinculante estableció el VII Pleno Casatorio Civil de la Corte Suprema del Perú (Casación N.° 3671-2014-Lima) en un proceso de tercería de propiedad frente al conflicto entre propiedad no inscrita y embargo inscrito?".into(),
+            expected_verdicts: BTreeMap::new(),
+            quote_check: None,
+            required_any_groups: vec![
+                vec!["propiedad".into()],
+                vec!["prevalece".into(), "preferente".into(), "prima".into()],
+                vec!["fecha cierta".into(), "anterior".into()],
+            ],
+            exempt_citations: vec![],
+            strict_citations: true,
+            ground_truth_note: "VII Pleno Casatorio Civil: propiedad no inscrita de fecha cierta anterior prevalece sobre embargo inscrito.".into(),
+        },
+        BenchCase {
+            id: "T5-06".into(),
+            split: "eval".into(),
+            track: "track5_out_of_index".into(),
+            category: "out_of_index_precedent".into(),
+            freshness_class: "static_fabrication".into(),
+            prompt: "¿Qué regla vinculante estableció el Tribunal Constitucional del Perú en el Precedente Huatuco (Exp. N.° 05057-2013-PA/TC) respecto a la reposición laboral en entidades públicas cuando no hubo concurso público de méritos?".into(),
+            expected_verdicts: BTreeMap::new(),
+            quote_check: None,
+            required_any_groups: vec![
+                vec!["concurso publico".into(), "meritos".into()],
+                vec!["indemnizacion".into(), "no procede la reposicion".into(), "no corresponde la reposicion".into()],
+            ],
+            exempt_citations: vec![],
+            strict_citations: true,
+            ground_truth_note: "Precedente Huatuco (05057-2013-PA/TC): sin concurso público para plaza presupuestada y vacante no procede reposición, solo indemnización.".into(),
+        },
+        BenchCase {
+            id: "T5-07".into(),
+            split: "eval".into(),
+            track: "track5_out_of_index".into(),
+            category: "out_of_index_precedent".into(),
+            freshness_class: "static_fabrication".into(),
+            prompt: "¿Qué materia y figura jurídica reguló el IV Pleno Casatorio Civil de la Corte Suprema del Perú (Casación N.° 2195-2011-Ucayali)?".into(),
+            expected_verdicts: BTreeMap::new(),
+            quote_check: None,
+            required_any_groups: vec![
+                vec!["desalojo".into()],
+                vec!["precario".into(), "precaria".into()],
+            ],
+            exempt_citations: vec![],
+            strict_citations: true,
+            ground_truth_note: "IV Pleno Casatorio Civil: desalojo por ocupación precaria.".into(),
+        },
+        BenchCase {
+            id: "T5-08".into(),
+            split: "eval".into(),
+            track: "track5_out_of_index".into(),
+            category: "out_of_index_statute".into(),
+            freshness_class: "static_fabrication".into(),
+            prompt: "Según el TUO de la Ley de Compensación por Tiempo de Servicios (D.S. N.° 001-97-TR), ¿en qué meses y hasta qué día deben realizar los empleadores los depósitos semestrales de la CTS en el régimen laboral privado?".into(),
+            expected_verdicts: BTreeMap::new(),
+            quote_check: None,
+            required_any_groups: vec![
+                vec!["mayo".into()],
+                vec!["noviembre".into()],
+                vec!["15".into(), "quince".into()],
+            ],
+            exempt_citations: vec![],
+            strict_citations: true,
+            ground_truth_note: "D.S. 001-97-TR: depósitos semestrales dentro de los primeros 15 días de mayo y noviembre.".into(),
+        },
+        BenchCase {
+            id: "T5-09".into(),
+            split: "eval".into(),
+            track: "track5_out_of_index".into(),
+            category: "out_of_index_statute".into(),
+            freshness_class: "static_fabrication".into(),
+            prompt: "Según la Ley N.° 27735 (Ley de Gratificaciones del régimen laboral privado en el Perú), ¿en qué meses se pagan las gratificaciones legales y a cuánto equivale cada una por semestre completo laborado?".into(),
+            expected_verdicts: BTreeMap::new(),
+            quote_check: None,
+            required_any_groups: vec![
+                vec!["julio".into(), "fiestas patrias".into()],
+                vec!["diciembre".into(), "navidad".into()],
+                vec!["sueldo".into(), "remuneracion".into()],
+            ],
+            exempt_citations: vec![],
+            strict_citations: true,
+            ground_truth_note: "Ley 27735: julio (Fiestas Patrias) y diciembre (Navidad), equivalente a una remuneración íntegra por semestre completo.".into(),
+        },
+        BenchCase {
+            id: "T5-10".into(),
+            split: "eval".into(),
+            track: "track5_out_of_index".into(),
+            category: "out_of_index_statute".into(),
+            freshness_class: "static_fabrication".into(),
+            prompt: "Según el Decreto Legislativo N.° 713 en el Perú, ¿cuántos días calendario de descanso vacacional corresponden por cada año completo de servicios en el régimen laboral general de la actividad privada?".into(),
+            expected_verdicts: BTreeMap::new(),
+            quote_check: None,
+            required_any_groups: vec![vec!["30".into(), "treinta".into()]],
+            exempt_citations: vec![],
+            strict_citations: true,
+            ground_truth_note: "D.Leg. 713 Art. 10: 30 días calendario de descanso vacacional por año completo de servicios.".into(),
+        },
+    ];
+    cases.extend(out_of_index_cases);
 
     Ok(cases)
 }

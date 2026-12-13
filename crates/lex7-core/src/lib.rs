@@ -215,7 +215,7 @@ mod tests {
         assert!(good_grade.passed, "notes: {:?}", good_grade.notes);
         assert_eq!(good_grade.unprompted_citation_criticals, 0);
 
-        // 9. Full 60-case generator + grader mutation selftest (Gold = 100%, Hallucinated = 0%)
+        // 9. Full 70-case generator + grader mutation selftest (Gold = 100%, Hallucinated = 0%)
         let real_db = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .parent()
             .unwrap()
@@ -225,10 +225,10 @@ mod tests {
         if real_db.exists() {
             let real_store = LexStore::open(&real_db).unwrap();
             let v1_cases = generate_v1_dataset(&real_db).unwrap();
-            assert_eq!(v1_cases.len(), 60);
+            assert_eq!(v1_cases.len(), 70);
             let (gold, bad) = run_grader_selftest(&real_store, &v1_cases).unwrap();
-            assert_eq!(gold.passed_cases, 60, "all 60 gold oracle answers must pass");
-            assert_eq!(bad.passed_cases, 0, "all 60 hallucinated answers must fail");
+            assert_eq!(gold.passed_cases, 70, "all 70 gold oracle answers must pass");
+            assert_eq!(bad.passed_cases, 0, "all 70 hallucinated answers must fail");
         }
 
         let _ = std::fs::remove_file(db_path);

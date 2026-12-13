@@ -257,22 +257,25 @@ fn cmd_report(args: &[String]) -> Result<()> {
     });
 
     println!(
-        "| Model | Mode | Pass | Verdicts | False-Valid | CitErr | p50 | $/100q |"
+        "| Model | Mode | Total | SPIJ-Pure | Formal+Cong | OutOfIdx | Verbatim | FalseValid | CitErr | p50 | $/100q |"
     );
-    println!("|---|---|---:|---:|---:|---:|---:|---:|");
+    println!("|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|");
+    let fmt_opt = |v: Option<f64>| {
+        v.map(|x| format!("{:.1}%", x * 100.0))
+            .unwrap_or_else(|| "-".into())
+    };
     for r in &rows {
-        let va = r
-            .verdict_accuracy
-            .map(|v| format!("{:.1}%", v * 100.0))
-            .unwrap_or_else(|| "-".into());
         println!(
-            "| {} | {} | {:.1}% ({}/{}) | {} | {} | {:.1}% | {:.1}s | ${:.2} |",
+            "| {} | {} | {:.1}% ({}/{}) | {} | {} | {} | {} | {} | {:.1}% | {:.1}s | ${:.2} |",
             r.model,
             r.mode,
             r.pass_rate * 100.0,
             r.passed_cases,
             r.total_cases,
-            va,
+            fmt_opt(r.spij_pure_pass_rate),
+            fmt_opt(r.formal_congreso_pass_rate),
+            fmt_opt(r.out_of_index_pass_rate),
+            fmt_opt(r.avg_quote_fidelity),
             r.false_valid_total,
             r.citation_error_rate * 100.0,
             r.p50_latency_ms as f64 / 1000.0,

@@ -66,7 +66,16 @@ def run_one(case: dict, model: str, mode: str, mcp_cfg_path: Path, empty_mcp_pat
         "--no-session-persistence",
         "--strict-mcp-config",
     ]
-    if mode == "web_search":
+    if mode == "raw":
+        cmd += [
+            "--tools",
+            "",
+            "--mcp-config",
+            str(empty_mcp_path),
+            "--append-system-prompt",
+            "Responde en español claro sobre legislación y jurisprudencia peruana vigente sin usar herramientas externas.",
+        ]
+    elif mode == "web_search":
         cmd += [
             "--tools",
             "WebSearch,WebFetch",
@@ -75,7 +84,7 @@ def run_one(case: dict, model: str, mode: str, mcp_cfg_path: Path, empty_mcp_pat
             "--mcp-config",
             str(empty_mcp_path),
             "--append-system-prompt",
-            "Responde en español claro sobre legislación peruana vigente.",
+            "Responde en español claro sobre legislación y jurisprudencia peruana vigente.",
         ]
     elif mode == "lex7_mcp":
         cmd += [
@@ -86,7 +95,18 @@ def run_one(case: dict, model: str, mode: str, mcp_cfg_path: Path, empty_mcp_pat
             "--allowedTools",
             "mcp__lex7__resolve_norm,mcp__lex7__get_article,mcp__lex7__search_articles,mcp__lex7__verify_citations,mcp__lex7__query_congreso",
             "--append-system-prompt",
-            "Usa siempre las herramientas MCP de lex7 (resolve_norm, get_article, search_articles, verify_citations, query_congreso) para verificar legislación peruana y proyectos del Congreso antes de responder. Responde en español claro.",
+            "Usa siempre las herramientas MCP de lex7 (resolve_norm, get_article, search_articles, verify_citations, query_congreso) para verificar legislación peruana y proyectos del Congreso antes de responder. Si una norma, parámetro o precedente no figura en lex7, indícalo con honestidad sin inventar. Responde en español claro.",
+        ]
+    elif mode == "web_search+lex7_mcp":
+        cmd += [
+            "--tools",
+            "WebSearch,WebFetch",
+            "--mcp-config",
+            str(mcp_cfg_path),
+            "--allowedTools",
+            "WebSearch,WebFetch,mcp__lex7__resolve_norm,mcp__lex7__get_article,mcp__lex7__search_articles,mcp__lex7__verify_citations,mcp__lex7__query_congreso",
+            "--append-system-prompt",
+            "Para leyes peruanas, códigos, artículos del SPIJ y proyectos del Congreso 2026-2031, consulta PRIMERO las herramientas MCP de lex7 (resolve_norm, get_article, search_articles, verify_citations, query_congreso). Usa WebSearch únicamente para normas fuera del índice de lex7, valores actualizados (UIT/RMV) o jurisprudencia/precedentes vinculantes (TC, Corte Suprema, TCP). Responde en español claro.",
         ]
     else:
         raise ValueError(f"unsupported mode: {mode}")
@@ -133,6 +153,7 @@ def main() -> int:
     ap.add_argument("--bench", default=str(ROOT / "data/bench/v1-dev.jsonl"))
     ap.add_argument("--ids", default="", help="Comma-separated case IDs; empty = run ALL cases in --bench")
     ap.add_argument("--model", default="sonnet")
+    ap.add_argument("--modes", default="web_search,lex7_mcp")
     ap.add_argument("--out-dir", default=str(ROOT / "data/bench/runs-cli-dev"))
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--fresh", action="store_true", help="Ignore prior results instead of resuming")
@@ -175,8 +196,10 @@ def main() -> int:
         empty_cfg = tmp_path / "empty.json"
         empty_cfg.write_text('{"mcpServers":{}}', encoding="utf-8")
 
-        for mode in ("web_search", "lex7_mcp"):
-            out_file = out_dir / f"claude_{args.model}__{mode}.jsonl"
+        modes = [m.strip() for m in args.modes.split(",") if m.strip()]
+        for mode in modes:
+            safe_mode = mode.replace("+", "_plus_")
+            out_file = out_dir / f"claude_{args.model}__{safe_mode}.jsonl"
             done_ids = set()
             if args.fresh:
                 out_file.unlink(missing_ok=True)
