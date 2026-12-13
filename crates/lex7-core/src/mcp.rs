@@ -102,7 +102,7 @@ pub fn tool_definitions() -> Value {
         },
         {
             "name": "get_article",
-            "description": "Verify whether a specific article of a Peruvian norm is in_force, repealed, missing, or unverifiable against the official MINJUSDH SPIJ snapshot, and return its verbatim text when loaded.",
+            "description": "Verify whether a specific article of a Peruvian norm is in_force, repealed, missing, or unverifiable against the official MINJUSDH SPIJ snapshot, return its verbatim official text, and include any machine-checked Lean 4 statutory findings/theorems (with exact GitHub line links) attached to that article.",
             "inputSchema": {
                 "type": "object",
                 "properties": {

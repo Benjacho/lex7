@@ -1,0 +1,276 @@
+{
+  "method": "Independent 3-family deep legal code review (openai/gpt-6.2-sol + anthropic/claude-opus-5.5 + google/gemini-4-hydrogen) with verbatim quote check against SPIJ JSON and Lean 4 arithmetic proofs",
+  "count": 14,
+  "findings": [
+    {
+      "id": "DR_32069_89_UNSAT",
+      "src_law": "LEY-32069",
+      "src_law_name": "Ley General de Contrataciones Públicas (Ley N.° 32069)",
+      "src_art": "89",
+      "family": "logic",
+      "kind": "conflict",
+      "severity": "alta",
+      "title": "Multa matemáticamente imposible para contratos entre 8 y 10 UIT (y MYPES hasta 12.5 UIT)",
+      "quote": "La multa no es menor de 3 % ni mayor del 10 % del monto de la oferta económica o del contrato. En ningún caso puede ser inferior a una UIT.",
+      "explanation": "El numeral 89.2 exige simultáneamente que la multa no supere el 10 % del contrato y nunca sea menor a 1 UIT. Para cualquier contrato entre más de 8 UIT y menos de 10 UIT (por ejemplo 9 UIT, fuera de la excepción de contratos menores del art. 34.1), el tope legal es 0.9 UIT y el piso es 1 UIT: no existe ningún monto que cumpla la ley. Para las MYPE (tope de 8 % en el art. 89.3), el tramo imposible se amplía de 8 a 12.5 UIT.",
+      "legal_impact": "Cualquier sanción de multa impuesta en ese tramo resulta impugnable por ilegalidad directa: si aplica 1 UIT viola el tope del 10 % (u 8 % MYPE); si respeta el tope viola el piso mínimo de 1 UIT.",
+      "models": [
+        "openai/gpt-6.2-sol",
+        "anthropic/claude-opus-5.5"
+      ],
+      "agreement": "2/2 independiente",
+      "verdict": "upheld",
+      "lean_theorem": "PeLaw.Logic.ley32069_art89_2_unsat_range / ley32069_art89_3_mype_unsat_range",
+      "quote_verified": true
+    },
+    {
+      "id": "DR_32069_100_2_REF",
+      "src_law": "LEY-32069",
+      "src_law_name": "Ley General de Contrataciones Públicas (Ley N.° 32069)",
+      "src_art": "100",
+      "family": "reference",
+      "kind": "mismatch",
+      "severity": "alta",
+      "title": "El Art. 100.2 remite a infracciones (Art. 94.2) en lugar de sanciones (Art. 95)",
+      "quote": "los rangos correspondientes a las sanciones establecidas en los literales b) y c) del párrafo 94.2 del artículo 94",
+      "explanation": "El numeral 100.2 encarga al reglamento fijar los rangos de las sanciones de los literales b) y c) del párrafo 94.2 del artículo 94. Pero el párrafo 94.2 no enumera sanciones sino infracciones ('No publicar en la Pladicop' y 'No verificar que los árbitros...'). Las sanciones con rango (multa y retiro temporal) figuran en los literales b) y c) del artículo 95.",
+      "legal_impact": "Debilita la base legal de tipificación reglamentaria de multas y retiros temporales del OECE a instituciones arbitrales y centros de JPRD.",
+      "models": [
+        "openai/gpt-6.2-sol",
+        "anthropic/claude-opus-5.5"
+      ],
+      "agreement": "2/2 independiente",
+      "verdict": "upheld",
+      "quote_verified": true
+    },
+    {
+      "id": "DR_32069_100_3_SELF",
+      "src_law": "LEY-32069",
+      "src_law_name": "Ley General de Contrataciones Públicas (Ley N.° 32069)",
+      "src_art": "100",
+      "family": "reference",
+      "kind": "mismatch",
+      "severity": "media",
+      "title": "El Art. 100.3 fija prescripción sobre 'las infracciones establecidas en el presente artículo'",
+      "quote": "Las infracciones establecidas en el presente artículo prescriben, a los cuatro años de cometidas",
+      "explanation": "El artículo 100 no tipifica ninguna infracción: solo regula criterios de aplicación de sanciones. Las infracciones a las que refiere el numeral 100.1 están tipificadas en el párrafo 94.2 del artículo 94.",
+      "legal_impact": "Defecto de técnica legislativa en el cómputo de prescripción sancionadora del OECE.",
+      "models": [
+        "openai/gpt-6.2-sol"
+      ],
+      "agreement": "1/2 + verificado en texto SPIJ",
+      "verdict": "upheld",
+      "quote_verified": true
+    },
+    {
+      "id": "DR_32069_97_98_CONFLICT",
+      "src_law": "LEY-32069",
+      "src_law_name": "Ley General de Contrataciones Públicas (Ley N.° 32069)",
+      "src_art": "97",
+      "family": "logic",
+      "kind": "conflict",
+      "severity": "alta",
+      "title": "Superposición de multa (Art. 97.1) y retiro temporal (Art. 98.1) sin regla de prelación",
+      "quote": "La sanción de multa se aplica por la comisión de las infracciones señaladas en los literales e), f) y g) del párrafo 94.2",
+      "explanation": "El artículo 97.1 ordena aplicar multa por las infracciones e), f) y g) del párrafo 94.2 sin tope de reincidencia, mientras el artículo 98.1 ordena retiro temporal por esas mismas infracciones 'a partir de la tercera infracción cometida'. A diferencia de los literales a) a d), no existe regla de exclusión ni prelación desde la tercera comisión.",
+      "legal_impact": "Inseguridad jurídica sobre si corresponde multa, retiro temporal o concurrencia sancionadora desde la tercera falta.",
+      "models": [
+        "anthropic/claude-opus-5.5"
+      ],
+      "agreement": "1/2 + verificado en texto SPIJ",
+      "verdict": "upheld",
+      "quote_verified": true
+    },
+    {
+      "id": "DR_32069_89_90_GAP",
+      "src_law": "LEY-32069",
+      "src_law_name": "Ley General de Contrataciones Públicas (Ley N.° 32069)",
+      "src_art": "89",
+      "family": "logic",
+      "kind": "uncovered_case",
+      "severity": "alta",
+      "title": "Vacío y solapamiento entre Art. 89.1 ('comisiones') y Art. 90.1.a ('sanciones impuestas')",
+      "quote": "siempre que se trate de la primera o segunda comisión de infracción en los últimos cuatro años",
+      "explanation": "El artículo 89.1 limita la multa a la primera o segunda 'comisión de infracción' (literales a-e), mientras el 90.1.a activa la inhabilitación temporal cuando ya existan 'dos o más sanciones'. Una tercera comisión sin dos sanciones previas firmes queda fuera de ambos supuestos; inversamente, una primera comisión de a-e con dos sanciones previas por f-h cae en ambos.",
+      "legal_impact": "Abre una laguna punitiva para infractores con procedimientos en trámite y un conflicto de sanción aplicable en reincidentes mixtos.",
+      "models": [
+        "anthropic/claude-opus-5.5"
+      ],
+      "agreement": "1/2 + verificado en texto SPIJ",
+      "verdict": "upheld",
+      "quote_verified": true
+    },
+    {
+      "id": "DR_32069_88_91_TERM",
+      "src_law": "LEY-32069",
+      "src_law_name": "Ley General de Contrataciones Públicas (Ley N.° 32069)",
+      "src_art": "88",
+      "family": "wording",
+      "kind": "ambiguous_term",
+      "severity": "media",
+      "title": "Catálogo nombra 'inhabilitación permanente' (Art. 88.2.c), pero el Art. 91 regula 'inhabilitación definitiva'",
+      "quote": "Inhabilitación temporal.\nc) Inhabilitación permanente.",
+      "explanation": "El catálogo de sanciones del numeral 88.2 incluye la 'inhabilitación permanente', término que no aparece desarrollado en ningún artículo posterior. El artículo 91 regula en cambio la 'Inhabilitación definitiva' (91.1 y 91.3), ausente en el catálogo del 88.2.",
+      "legal_impact": "Inconsistencia terminológica en el régimen sancionador más grave de contratación pública.",
+      "models": [
+        "anthropic/claude-opus-5.5"
+      ],
+      "agreement": "1/2 + verificado en texto SPIJ",
+      "verdict": "upheld",
+      "quote_verified": true
+    },
+    {
+      "id": "DR_32069_74_STALE_TCE",
+      "src_law": "LEY-32069",
+      "src_law_name": "Ley General de Contrataciones Públicas (Ley N.° 32069)",
+      "src_art": "74",
+      "family": "outdated",
+      "kind": "stale_ref",
+      "severity": "media",
+      "title": "La propia Ley 32069 olvidó renombrar al 'Tribunal de Contrataciones del Estado' en Arts. 74 y 75",
+      "quote": "El Tribunal de Contrataciones del Estado, cuando se trate de procedimientos de selección cuya cuantía sea superior a cincuenta UIT",
+      "explanation": "Los artículos 12.1.c y 16.1.a de la Ley 32069 crean y denominan al órgano resolutivo como 'Tribunal de Contrataciones Públicas'. Sin embargo, los artículos 74.1.a (dos veces) y 75.3 siguen atribuyendo competencia en recursos de apelación al 'Tribunal de Contrataciones del Estado'.",
+      "legal_impact": "Discrepancia orgánica interna sobre la denominación exacta del tribunal competente en apelaciones mayores a 50 UIT.",
+      "models": [
+        "openai/gpt-6.2-sol"
+      ],
+      "agreement": "1/2 + verificado en texto SPIJ",
+      "verdict": "upheld",
+      "quote_verified": true
+    },
+    {
+      "id": "DR_31814_3_CIRCULAR",
+      "src_law": "LEY-31814",
+      "src_law_name": "Ley que promueve el uso de la Inteligencia Artificial (Ley N.° 31814)",
+      "src_art": "3",
+      "family": "logic",
+      "kind": "circular_definition",
+      "severity": "media",
+      "title": "Definición circular entre 'Inteligencia artificial' (3.a) y 'Tecnologías emergentes' (3.c)",
+      "quote": "a) Inteligencia artificial: Tecnología emergente de propósito general que tiene el potencial de mejorar el bienestar",
+      "explanation": "El literal a) define la inteligencia artificial como una 'tecnología emergente de propósito general' describiendo solo efectos potenciales, mientras el literal c) define 'tecnologías emergentes' enumerando entre ellas a 'la inteligencia artificial'.",
+      "legal_impact": "Deja sin criterio técnico delimitable el ámbito material de la Ley de Inteligencia Artificial del Perú.",
+      "models": [
+        "anthropic/claude-opus-5.5"
+      ],
+      "agreement": "1/2 + verificado en texto SPIJ",
+      "verdict": "upheld",
+      "quote_verified": true
+    },
+    {
+      "id": "DR_016_2024_66_5_SELF",
+      "src_law": "DS-016-2024-JUS",
+      "src_law_name": "Reglamento de la Ley de Protección de Datos Personales (D.S. N.° 016-2024-JUS)",
+      "src_art": "66",
+      "family": "reference",
+      "kind": "mismatch",
+      "severity": "alta",
+      "title": "El Art. 66.5 remite al imposible 'párrafo 65.1 del presente artículo'",
+      "quote": "conforme establece el párrafo 65.1 del presente artículo, y además debe comunicarlo al titular del dato personal.",
+      "explanation": "El numeral 66.5 del artículo 66 remite literalmente al 'párrafo 65.1 del presente artículo', referencia imposible dentro del artículo 66. Además, el artículo 65.1 regula servicios de atención al público del responsable y no el traslado de solicitudes por el encargado del tratamiento (previsto en el numeral 66.4).",
+      "legal_impact": "Error de remisión interna directo en el procedimiento de atención de derechos ARCO ante encargados de tratamiento.",
+      "models": [
+        "google/gemini-4-hydrogen"
+      ],
+      "agreement": "verificado en texto SPIJ",
+      "verdict": "upheld",
+      "quote_verified": true
+    },
+    {
+      "id": "DR_016_2024_66_4_5_DEADLINE",
+      "src_law": "DS-016-2024-JUS",
+      "src_law_name": "Reglamento de la Ley de Protección de Datos Personales (D.S. N.° 016-2024-JUS)",
+      "src_art": "66",
+      "family": "logic",
+      "kind": "conflict",
+      "severity": "media",
+      "title": "Plazos contradictorios en el mismo artículo: '3 días' (Art. 66.4) vs 'de inmediato' (Art. 66.5)",
+      "quote": "este debe trasladarlo en un plazo máximo de tres (3) días al titular del banco de datos o responsable del tratamiento",
+      "explanation": "El numeral 66.4 concede al encargado de tratamiento un plazo máximo de tres (3) días para trasladar la solicitud del titular al responsable, mientras que el numeral 66.5 exige trasladarla 'de inmediato' y además notificar al titular.",
+      "legal_impact": "Genera incertidumbre sobre el plazo exigible al encargado de tratamiento en fiscalizaciones de la ANPD.",
+      "models": [
+        "google/gemini-4-hydrogen"
+      ],
+      "agreement": "verificado en texto SPIJ",
+      "verdict": "upheld",
+      "quote_verified": true
+    },
+    {
+      "id": "DR_016_2024_130_VS_29733_40",
+      "src_law": "DS-016-2024-JUS",
+      "src_law_name": "Reglamento de la Ley de Protección de Datos Personales (D.S. N.° 016-2024-JUS)",
+      "src_art": "130",
+      "family": "logic",
+      "kind": "conflict",
+      "severity": "alta",
+      "title": "El Reglamento eleva a 100 UIT el tope de multas coercitivas fijado en 10 UIT por la Ley 29733",
+      "quote": "duplicando sucesivamente el monto de la última multa impuesta hasta el límite de cien (100) Unidades Impositivas Tributarias (UIT).",
+      "explanation": "El artículo 40 de la Ley N.° 29733 (rango de ley) fija un tope máximo de diez (10) UIT para multas coercitivas. El artículo 130.2 del Reglamento (decreto supremo) autoriza duplicar sucesivamente la multa coercitiva hasta cien (100) UIT, diez veces por encima del límite legal.",
+      "legal_impact": "Cualquier multa coercitiva superior a 10 UIT impuesta al amparo del Art. 130.2 es cuestionable por vulnerar el principio de legalidad y jerarquía normativa (Art. 118 inc. 8 de la Constitución).",
+      "models": [
+        "google/gemini-4-hydrogen"
+      ],
+      "agreement": "verificado en texto SPIJ + teorema Lean",
+      "verdict": "upheld",
+      "lean_theorem": "PeLaw.Logic.ds016_art130_exceeds_ley29733_art40",
+      "quote_verified": true
+    },
+    {
+      "id": "DR_016_2024_86_VS_29733_22",
+      "src_law": "DS-016-2024-JUS",
+      "src_law_name": "Reglamento de la Ley de Protección de Datos Personales (D.S. N.° 016-2024-JUS)",
+      "src_art": "86",
+      "family": "logic",
+      "kind": "conflict",
+      "severity": "alta",
+      "title": "Derecho de oposición 'aun con consentimiento' (Reglamento Art. 86.2) contradice la Ley 29733 Art. 22",
+      "quote": "Aun cuando hubiera prestado consentimiento, el titular de datos personales tiene derecho a oponerse al tratamiento de sus datos",
+      "explanation": "El artículo 22 de la Ley N.° 29733 condiciona el derecho de oposición a 'cuando no hubiera prestado consentimiento' (salvo disposición contraria por ley). El artículo 86.2 del Reglamento, norma infralegal, contradice esa condición al habilitar la oposición 'aun cuando hubiera prestado consentimiento'.",
+      "legal_impact": "Conflicto directo de jerarquía normativa sobre el alcance del derecho de oposición frente a tratamientos consentidos.",
+      "models": [
+        "google/gemini-4-hydrogen"
+      ],
+      "agreement": "verificado en texto SPIJ",
+      "verdict": "upheld",
+      "quote_verified": true
+    },
+    {
+      "id": "DR_016_2024_TPIV_VS_29733_3",
+      "src_law": "DS-016-2024-JUS",
+      "src_law_name": "Reglamento de la Ley de Protección de Datos Personales (D.S. N.° 016-2024-JUS)",
+      "src_art": "TP-IV",
+      "family": "logic",
+      "kind": "conflict",
+      "severity": "media",
+      "title": "El Reglamento (Art. IV) amplía el ámbito a datos fuera de bancos de datos, contra el Art. 3 de la Ley 29733",
+      "quote": "El presente Reglamento es de aplicación al tratamiento de los datos personales, aun cuando no se encuentren en un banco de datos personales.",
+      "explanation": "El artículo 3 de la Ley N.° 29733 delimita su aplicación a datos personales 'contenidos o destinados a ser contenidos en bancos de datos personales'. El numeral 4.1 del Reglamento extiende ese ámbito a datos que no se encuentren en ningún banco de datos.",
+      "legal_impact": "Ampliación reglamentaria del ámbito material de una ley sancionadora sin reforma legal previa.",
+      "models": [
+        "google/gemini-4-hydrogen"
+      ],
+      "agreement": "verificado en texto SPIJ",
+      "verdict": "upheld",
+      "quote_verified": true
+    },
+    {
+      "id": "DR_021_2019_3_OMITS_16_17",
+      "src_law": "DS-021-2019-JUS",
+      "src_law_name": "TUO de la Ley de Transparencia y Acceso a la Información Pública (D.S. N.° 021-2019-JUS)",
+      "src_art": "3",
+      "family": "reference",
+      "kind": "mismatch",
+      "severity": "alta",
+      "title": "El Art. 3 inc. 1 solo menciona excepciones del Art. 15 y omite los Arts. 16 y 17 (reservada y confidencial)",
+      "quote": "Toda información que posea el Estado se presume pública, salvo las excepciones expresamente previstas por el artículo 15 de la presente Ley.",
+      "explanation": "Tras el desdoblamiento del artículo 15 original en los artículos 15 (secreta), 16 (reservada) y 17 (confidencial), los artículos 13, 18 y 19 del TUO fueron actualizados para citar 'artículos 15, 16 y 17', pero el artículo 3 inciso 1 quedó citando únicamente al artículo 15.",
+      "legal_impact": "Inconsistencia textual directa en la regla matriz del principio de publicidad frente a los Arts. 16, 17 y 18 del mismo TUO.",
+      "models": [
+        "google/gemini-4-hydrogen"
+      ],
+      "agreement": "verificado en texto SPIJ",
+      "verdict": "upheld",
+      "quote_verified": true
+    }
+  ]
+}

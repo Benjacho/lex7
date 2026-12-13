@@ -54,6 +54,45 @@ mod tests {
         let tv = store.get_article("Ley 27287", "285").unwrap();
         assert_eq!(tv.status, ArticleStatus::Missing);
 
+        // 3b. Lean 4 proofs & GitHub line links are attached directly to articles!
+        let ley29733_40 = store.get_article("LEY-29733", "40").unwrap();
+        assert_eq!(ley29733_40.status, ArticleStatus::InForce);
+        assert!(
+            ley29733_40.findings.iter().any(|f| {
+                f.theorems.iter().any(|t| {
+                    t.name == "PeLaw.HierarchyCases.ds016_130_2_defeated_by_ley29733_40"
+                        && t.github_url
+                            .as_deref()
+                            .unwrap_or("")
+                            .contains("lean/PeLaw/HierarchyCases.lean#L")
+                })
+            }),
+            "expected Lean 4 hierarchy theorem on LEY-29733 Art. 40"
+        );
+
+        let ley32069_89 = store.get_article("LEY-32069", "89").unwrap();
+        assert!(
+            ley32069_89.findings.iter().any(|f| {
+                f.theorems.iter().any(|t| {
+                    t.name == "PeLaw.Logic.ley32069_art89_3_mype_unsat_range"
+                        && t.github_url
+                            .as_deref()
+                            .unwrap_or("")
+                            .contains("lean/PeLaw/Logic.lean#L")
+                })
+            }),
+            "expected Lean 4 arithmetic theorem on LEY-32069 Art. 89"
+        );
+
+        let igv_35 = store.get_article("DS-055-99-EF", "35").unwrap();
+        assert!(
+            igv_35
+                .findings
+                .iter()
+                .any(|f| f.id == "F_c88be6a955" && !f.theorems.is_empty()),
+            "expected Lean 4 automated fault proof on DS-055-99-EF Art. 35"
+        );
+
         // 4. Partial Penal Code (DL-635) must return Unverifiable, never false Missing
         let cp = store.get_article("DL-635", "9999").unwrap();
         assert_eq!(cp.status, ArticleStatus::Unverifiable);

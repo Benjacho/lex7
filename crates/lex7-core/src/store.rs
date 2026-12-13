@@ -10,11 +10,13 @@ use serde_json::Value;
 use unicode_normalization::UnicodeNormalization;
 
 use crate::model::{
-    ArticleStatus, CitationIssue, CongressBillRecord, CongressFindingRecord, CongressQueryResult,
-    NormSummary, RefCheckResult, SearchHit, SnapshotMeta, VerifiedCitation, VerifyReport,
+    ArticleFinding, ArticleStatus, CitationIssue, CongressBillRecord, CongressFindingRecord,
+    CongressQueryResult, LeanTheoremRef, NormSummary, RefCheckResult, SearchHit, SnapshotMeta,
+    VerifiedCitation, VerifyReport,
 };
 
 const SPIJ_BASE: &str = "https://spij.minjus.gob.pe/spij-ext-web/#/detallenorma/";
+const LEYES_PE_BLOB_BASE: &str = "https://github.com/crafter-research/leyes-pe/blob/v0.3.0/";
 
 pub struct LexStore {
     conn: Connection,
@@ -354,6 +356,9 @@ impl LexStore {
             }
         }
 
+        // Load Lean 4 theorem source locations & article-level findings (automated + deep_read + hierarchy)
+        ingest_article_findings(&tx, snapshot_dir)?;
+
         // Save meta
         let mut stmt_meta =
             tx.prepare("INSERT OR REPLACE INTO meta (key, value) VALUES (?1, ?2)")?;
@@ -519,6 +524,8 @@ impl LexStore {
             )
             .optional()?;
 
+        let findings = self.article_findings(&law.id, &art_key)?;
+
         if law.status == "repealed" {
             let repl = law
                 .replaced_by
@@ -542,6 +549,7 @@ impl LexStore {
                     .as_ref()
                     .filter(|r| !r.2.is_empty())
                     .map(|r| r.2.clone()),
+                findings,
                 explanation: format!("La norma {} figura como derogada en el SPIJ.{repl}", law.title),
             });
         }
@@ -563,6 +571,7 @@ impl LexStore {
                     index_complete: law.index_complete,
                     heading: Some(heading),
                     text: text_opt,
+                    findings,
                     explanation: format!(
                         "El art. {art_key} de {} figura como DEROGADO en el texto consolidado del SPIJ.",
                         law.title
@@ -583,6 +592,7 @@ impl LexStore {
                 index_complete: law.index_complete,
                 heading: Some(heading),
                 text: text_opt,
+                findings,
                 explanation: format!(
                     "El art. {art_key} de {} existe y está VIGENTE en el texto consolidado del SPIJ.",
                     law.title
@@ -606,6 +616,7 @@ impl LexStore {
                 index_complete: false,
                 heading: None,
                 text: None,
+                findings,
                 explanation: format!(
                     "El índice SPIJ de {} es parcial; no se puede probar inexistencia sin consultar el texto oficial.",
                     law.title
@@ -633,6 +644,7 @@ impl LexStore {
                 index_complete: true,
                 heading: None,
                 text: None,
+                findings,
                 explanation: format!(
                     "El art. {art_key} NO existe en {} (el texto consolidado del SPIJ termina en el art. {}).",
                     law.title, law.max_num
@@ -654,11 +666,39 @@ impl LexStore {
             index_complete: law.index_complete,
             heading: None,
             text: None,
+            findings,
             explanation: format!(
                 "No registrado en el snapshot del SPIJ para {} (puede ser un sufijo nuevo o título preliminar).",
                 law.title
             ),
         })
+    }
+
+    pub fn article_findings(&self, law_id: &str, art_num: &str) -> Result<Vec<ArticleFinding>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT finding_id, origin, kind, severity, title, summary, impact, quote, theorems_json
+             FROM article_findings
+             WHERE law_id = ?1 AND art_num = ?2
+             ORDER BY origin, finding_id",
+        )?;
+        let rows = stmt.query_map(params![law_id, art_num], |r| {
+            let theorems_json: String = r.get(8)?;
+            let theorems: Vec<LeanTheoremRef> =
+                serde_json::from_str(&theorems_json).unwrap_or_default();
+            Ok(ArticleFinding {
+                id: r.get(0)?,
+                origin: r.get(1)?,
+                kind: r.get(2)?,
+                severity: r.get(3)?,
+                title: r.get(4)?,
+                summary: r.get(5)?,
+                impact: r.get(6)?,
+                quote: r.get(7)?,
+                theorems,
+            })
+        })?;
+        rows.collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(Into::into)
     }
 
     pub fn search_articles(
@@ -1194,4 +1234,234 @@ CREATE VIRTUAL TABLE congreso_fts USING fts5(
     body,
     tokenize='unicode61 remove_diacritics 2'
 );
+
+CREATE TABLE article_findings (
+    law_id TEXT NOT NULL,
+    art_num TEXT NOT NULL,
+    finding_id TEXT NOT NULL,
+    origin TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    severity TEXT NOT NULL,
+    title TEXT NOT NULL,
+    summary TEXT NOT NULL,
+    impact TEXT,
+    quote TEXT,
+    theorems_json TEXT NOT NULL,
+    PRIMARY KEY (law_id, art_num, finding_id, origin)
+);
+
+CREATE INDEX idx_article_findings_law_art ON article_findings (law_id, art_num);
 "#;
+
+fn resolve_theorem_ref(name: &str, locs: &HashMap<String, (String, i64)>) -> LeanTheoremRef {
+    if let Some((file, line)) = locs.get(name) {
+        return LeanTheoremRef {
+            name: name.to_string(),
+            file: Some(file.clone()),
+            line: Some(*line),
+            github_url: Some(format!("{LEYES_PE_BLOB_BASE}{file}#L{line}")),
+        };
+    }
+    // Support short suffix names like "ley32069_art89_3_mype_unsat_range"
+    if let Some((full, (file, line))) = locs
+        .iter()
+        .find(|(k, _)| k.ends_with(&format!(".{name}")))
+    {
+        return LeanTheoremRef {
+            name: full.clone(),
+            file: Some(file.clone()),
+            line: Some(*line),
+            github_url: Some(format!("{LEYES_PE_BLOB_BASE}{file}#L{line}")),
+        };
+    }
+    LeanTheoremRef {
+        name: name.to_string(),
+        file: None,
+        line: None,
+        github_url: None,
+    }
+}
+
+fn ingest_article_findings(tx: &rusqlite::Transaction<'_>, snapshot_dir: &Path) -> Result<()> {
+    let mut locs: HashMap<String, (String, i64)> = HashMap::new();
+    let locs_path = snapshot_dir.join("theorem_locs.json");
+    if locs_path.exists() {
+        let raw: Value = serde_json::from_str(&fs::read_to_string(locs_path)?)?;
+        if let Some(map) = raw.as_object() {
+            for (name, v) in map {
+                if let (Some(file), Some(line)) = (v["file"].as_str(), v["line"].as_i64()) {
+                    locs.insert(name.clone(), (file.to_string(), line));
+                }
+            }
+        }
+    }
+
+    let mut finding_theorems: HashMap<String, Vec<String>> = HashMap::new();
+    let ft_path = snapshot_dir.join("finding_theorems.json");
+    if ft_path.exists() {
+        let raw: Value = serde_json::from_str(&fs::read_to_string(ft_path)?)?;
+        if let Some(map) = raw.as_object() {
+            for (fid, v) in map {
+                if let Some(arr) = v.as_array() {
+                    let names = arr
+                        .iter()
+                        .filter_map(|x| x.as_str().map(|s| s.to_string()))
+                        .collect();
+                    finding_theorems.insert(fid.clone(), names);
+                }
+            }
+        }
+    }
+
+    let mut stmt = tx.prepare(
+        "INSERT OR REPLACE INTO article_findings
+         (law_id, art_num, finding_id, origin, kind, severity, title, summary, impact, quote, theorems_json)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+    )?;
+
+    // 1. Automated Lean-proved findings (findings.json)
+    let findings_path = snapshot_dir.join("findings.json");
+    if findings_path.exists() {
+        let raw: Value = serde_json::from_str(&fs::read_to_string(findings_path)?)?;
+        let items = raw
+            .as_array()
+            .or_else(|| raw["findings"].as_array())
+            .cloned()
+            .unwrap_or_default();
+        for f in items {
+            let id = f["id"].as_str().unwrap_or("");
+            let law_id = f["src_law"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .or_else(|| f["dst_law"].as_str().filter(|s| !s.is_empty()));
+            let art_raw = f["src_art"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .or_else(|| f["dst_art"].as_str().filter(|s| !s.is_empty()));
+            let (Some(law_id), Some(art_raw)) = (law_id, art_raw) else {
+                continue;
+            };
+            let art_num = normalize_art_key(art_raw);
+            let kind = f["kind"].as_str().unwrap_or("finding");
+            let reason = f["reason"].as_str().unwrap_or("");
+            let quote = f["quote"].as_str().filter(|s| !s.is_empty());
+            let theorems: Vec<LeanTheoremRef> = finding_theorems
+                .get(id)
+                .map(|names| {
+                    names
+                        .iter()
+                        .map(|n| resolve_theorem_ref(n, &locs))
+                        .collect()
+                })
+                .unwrap_or_default();
+            let title = format!("{kind}: {law_id} art. {art_num}");
+            let severity = match kind {
+                "missingArt" | "repealedArt" | "repealedLaw" => "alta",
+                _ => "media",
+            };
+            stmt.execute(params![
+                law_id,
+                art_num,
+                id,
+                "lean_automated",
+                kind,
+                severity,
+                title,
+                reason,
+                Option::<&str>::None,
+                quote,
+                serde_json::to_string(&theorems)?,
+            ])?;
+        }
+    }
+
+    // 2. Deep-read legal/logic findings (deep_read.json)
+    let dr_path = snapshot_dir.join("deep_read.json");
+    if dr_path.exists() {
+        let raw: Value = serde_json::from_str(&fs::read_to_string(dr_path)?)?;
+        if let Some(items) = raw["findings"].as_array() {
+            for f in items {
+                let id = f["id"].as_str().unwrap_or("");
+                let law_id = f["src_law"].as_str().unwrap_or("");
+                let art_raw = f["src_art"].as_str().unwrap_or("");
+                if law_id.is_empty() || art_raw.is_empty() {
+                    continue;
+                }
+                let art_num = normalize_art_key(art_raw);
+                let mut theorems = Vec::new();
+                if let Some(lt) = f["lean_theorem"].as_str() {
+                    for part in lt.split('/') {
+                        let name = part.trim();
+                        if !name.is_empty() {
+                            theorems.push(resolve_theorem_ref(name, &locs));
+                        }
+                    }
+                }
+                stmt.execute(params![
+                    law_id,
+                    art_num,
+                    id,
+                    "deep_read",
+                    f["kind"].as_str().unwrap_or("conflict"),
+                    f["severity"].as_str().unwrap_or("alta"),
+                    f["title"].as_str().unwrap_or(id),
+                    f["explanation"].as_str().unwrap_or(""),
+                    f["legal_impact"].as_str(),
+                    f["quote"].as_str(),
+                    serde_json::to_string(&theorems)?,
+                ])?;
+            }
+        }
+    }
+
+    // 3. Normative hierarchy cases (hierarchy.json)
+    let h_path = snapshot_dir.join("hierarchy.json");
+    if h_path.exists() {
+        let raw: Value = serde_json::from_str(&fs::read_to_string(h_path)?)?;
+        if let Some(cases) = raw["cases"].as_array() {
+            for c in cases {
+                let id = c["id"].as_str().unwrap_or("");
+                let label = c["label"].as_str().unwrap_or(id);
+                let detail = c["detail"].as_str().unwrap_or("");
+                let rank_reason = c["rank_reason"].as_str();
+                let theorems: Vec<LeanTheoremRef> = c["theorems"]
+                    .as_array()
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(|v| v.as_str())
+                            .map(|n| resolve_theorem_ref(n, &locs))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                let theorems_json = serde_json::to_string(&theorems)?;
+
+                if let Some(live_list) = c["live"].as_array() {
+                    for lv in live_list {
+                        let Some(law_id) = lv["norm"].as_str() else {
+                            continue;
+                        };
+                        let Some(art_raw) = lv["art"].as_str() else {
+                            continue;
+                        };
+                        let art_num = normalize_art_key(art_raw);
+                        stmt.execute(params![
+                            law_id,
+                            art_num,
+                            id,
+                            "lean_hierarchy",
+                            c["criterion"].as_str().unwrap_or("hierarchy"),
+                            "alta",
+                            label,
+                            detail,
+                            rank_reason,
+                            Option::<&str>::None,
+                            theorems_json,
+                        ])?;
+                    }
+                }
+            }
+        }
+    }
+
+    Ok(())
+}

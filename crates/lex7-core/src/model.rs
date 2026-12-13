@@ -34,6 +34,27 @@ pub struct NormSummary {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LeanTheoremRef {
+    pub name: String,
+    pub file: Option<String>,
+    pub line: Option<i64>,
+    pub github_url: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ArticleFinding {
+    pub id: String,
+    pub origin: String,
+    pub kind: String,
+    pub severity: String,
+    pub title: String,
+    pub summary: String,
+    pub impact: Option<String>,
+    pub quote: Option<String>,
+    pub theorems: Vec<LeanTheoremRef>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RefCheckResult {
     pub status: ArticleStatus,
     pub reason: String,
@@ -48,6 +69,7 @@ pub struct RefCheckResult {
     pub index_complete: bool,
     pub heading: Option<String>,
     pub text: Option<String>,
+    pub findings: Vec<ArticleFinding>,
     pub explanation: String,
 }
 
