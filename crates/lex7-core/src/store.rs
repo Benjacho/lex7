@@ -440,6 +440,12 @@ impl LexStore {
             return Ok(Vec::new());
         }
 
+        let q_nums: Vec<String> = q_norm
+            .split_whitespace()
+            .filter(|t| !t.is_empty() && t.chars().all(|c| c.is_ascii_digit()))
+            .map(strip_leading_zeros)
+            .collect();
+
         let norms = self.all_norms()?;
         let mut scored: Vec<(i32, NormSummary)> = Vec::new();
 
@@ -448,6 +454,37 @@ impl LexStore {
             let id_compact = compact_norm_id(&n.id);
             let title_norm = normalize_text(&n.title);
             let short_norm = normalize_text(&n.short_name);
+            let haystack = format!(
+                "{} {} {} {}",
+                normalize_text(&n.id),
+                title_norm,
+                short_norm,
+                n.aliases
+                    .iter()
+                    .map(|a| normalize_text(a))
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            );
+
+            // If the query names explicit norm number(s) (e.g. "Ley 28677", "D.S. 016-2024-JUS",
+            // "Constitución de 1979"), require every numeric identifier to match the candidate so
+            // out-of-index laws never fuzzy-match an unrelated statute.
+            if !q_nums.is_empty() {
+                let cand_nums: HashSet<String> = haystack
+                    .split_whitespace()
+                    .filter(|t| !t.is_empty() && t.chars().all(|c| c.is_ascii_digit()))
+                    .map(strip_leading_zeros)
+                    .collect();
+                let all_nums_match = q_nums.iter().all(|qn| {
+                    cand_nums.contains(qn)
+                        || (qn.len() == 4
+                            && qn.starts_with("19")
+                            && cand_nums.contains(&strip_leading_zeros(&qn[2..])))
+                });
+                if !all_nums_match {
+                    continue;
+                }
+            }
 
             if id_compact == q_compact {
                 score = 1000;
@@ -463,17 +500,6 @@ impl LexStore {
                 score = 700;
             } else {
                 // Token overlap score across title, short_name, aliases, and id
-                let haystack = format!(
-                    "{} {} {} {}",
-                    normalize_text(&n.id),
-                    title_norm,
-                    short_norm,
-                    n.aliases
-                        .iter()
-                        .map(|a| normalize_text(a))
-                        .collect::<Vec<_>>()
-                        .join(" ")
-                );
                 let tokens: Vec<&str> = q_norm
                     .split_whitespace()
                     .filter(|t| t.len() >= 2 && !is_stopword(t))
@@ -775,15 +801,35 @@ impl LexStore {
         let mut seen_refs: HashSet<(String, String)> = HashSet::new();
 
         // 1. Detect explicit article + norm citations (e.g. "art. 210 del D.S. 006-2026-JUS",
-        //    "artículo 34-A del TUO del IGV", "art. 285 de la Ley N.° 27287")
+        //    "artículo 34-A del TUO del IGV", "art. 146 del Reglamento de la Ley 29733")
         let cite_re = Regex::new(
-            r"(?i)\b(?:art[ií]culos?|arts?\.?)\s+(?P<art>(?:TP-[IVXL]+|\d+(?:\s*-\s*[A-Z]{1,2})?))\b(?:[^.;\n]{0,45}?)\b(?:del?\s+la\s+|del\s+|de\s+)(?P<law>(?:D\.?\s*S\.?\s*(?:N\.?\s*[°º]?\s*)?\d{2,3}-\d{2,4}-[A-Z]{2,5}|D\.?\s*Leg\.?\s*(?:N\.?\s*[°º]?\s*)?\d{2,5}|D\.?\s*L\.?\s*(?:N\.?\s*[°º]?\s*)?\d{2,5}|Ley\s+(?:Org[aá]nica\s+)?(?:N\.?\s*[°º]?\s*)?\d{4,5}|R\.?\s*M\.?\s*(?:N\.?\s*[°º]?\s*)?\d{2,4}-\d{2,4}-[A-Z]{2,5}|TUO\s+(?:de\s+la\s+|del\s+)?(?:LPAG|Ley\s+del\s+IGV|IGV|C[oó]digo\s+Procesal\s+Civil|C[oó]digo\s+Tributario|Ley\s+N\.?\s*[°º]?\s*\d{4,5})|Ley\s+del\s+IGV|Constituci[oó]n(?:\s+Pol[ií]tica(?:\s+del\s+Per[uú])?(?:\s+de\s+1993)?)?|C[oó]digo\s+(?:Civil|Penal|Procesal\s+Civil|Procesal\s+Penal|Procesal\s+Constitucional|Tributario|de\s+Ejecuci[oó]n\s+Penal)|LPAG|CPC))"
+            r"(?i)\b(?:art[ií]culos?|arts?\.?)\s+(?P<art>(?:TP-[IVXL]+|\d+(?:\s*-\s*[A-Z]{1,2})?))\b(?P<mid>[^.;\n]{0,45}?)\b(?:del?\s+la\s+|del\s+|de\s+)(?P<law>(?:Reglamento\s+(?:de\s+la\s+|del\s+)?(?:Ley\s+(?:Org[aá]nica\s+)?(?:N\.?\s*[°º]?\s*)?\d{4,5}|Ley\s+de\s+Protecci[oó]n\s+de\s+Datos\s+Personales|Ley\s+General\s+de\s+Contrataciones\s+P[uú]blicas|Ley\s+de\s+IA(?:\s+N\.?\s*[°º]?\s*\d{4,5})?)|D\.?\s*S\.?\s*(?:N\.?\s*[°º]?\s*)?\d{2,3}-\d{2,4}-[A-Z]{2,5}|D\.?\s*Leg\.?\s*(?:N\.?\s*[°º]?\s*)?\d{2,5}|D\.?\s*L\.?\s*(?:N\.?\s*[°º]?\s*)?\d{2,5}|Ley\s+(?:Org[aá]nica\s+)?(?:N\.?\s*[°º]?\s*)?\d{4,5}|R\.?\s*M\.?\s*(?:N\.?\s*[°º]?\s*)?\d{2,4}-\d{2,4}-[A-Z]{2,5}|TUO\s+(?:de\s+la\s+|del\s+)?(?:LPAG|Ley\s+del\s+IGV|IGV|C[oó]digo\s+Procesal\s+Civil|C[oó]digo\s+Tributario|Ley\s+(?:N\.?\s*[°º]?\s*)?\d{4,5})|Ley\s+del\s+IGV|Constituci[oó]n(?:\s+Pol[ií]tica(?:\s+del\s+Per[uú])?(?:\s+de\s+(?:1993|1979))?)?|C[oó]digo\s+(?:Civil|Penal|Procesal\s+Civil|Procesal\s+Penal|Procesal\s+Constitucional|Tributario|de\s+Ejecuci[oó]n\s+Penal)|LPAG|CPC))"
         )?;
 
         for cap in cite_re.captures_iter(text) {
             let full_match = cap.get(0).map(|m| m.as_str()).unwrap_or("");
             let art_raw = cap.name("art").map(|m| m.as_str()).unwrap_or("");
+            let mid_raw = cap.name("mid").map(|m| m.as_str()).unwrap_or("");
             let law_raw = cap.name("law").map(|m| m.as_str()).unwrap_or("");
+            // Guard against bridging across repeal/modification clauses or skipping "Reglamento"
+            let mid_norm = normalize_text(mid_raw);
+            if [
+                "derogad",
+                "modificad",
+                "sustituid",
+                "incorporad",
+                "reemplazad",
+                "por la",
+                "por el",
+                "mediante",
+                "remite",
+                "reglamento",
+            ]
+            .iter()
+            .any(|kw| mid_norm.contains(kw))
+            {
+                continue;
+            }
             if let Ok(res) = self.get_article(law_raw, art_raw) {
                 let key = (res.law_id.clone(), res.article.clone());
                 if !seen_refs.insert(key) {
@@ -1108,6 +1154,15 @@ fn is_stopword(t: &str) -> bool {
         t,
         "de" | "del" | "la" | "las" | "el" | "los" | "en" | "por" | "para" | "con" | "que" | "no"
     )
+}
+
+fn strip_leading_zeros(s: &str) -> String {
+    let trimmed = s.trim_start_matches('0');
+    if trimmed.is_empty() {
+        "0".to_string()
+    } else {
+        trimmed.to_string()
+    }
 }
 
 fn build_fts_query(q: &str) -> String {

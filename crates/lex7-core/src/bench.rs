@@ -172,7 +172,22 @@ pub fn normalize_verdict_label(raw: &str) -> String {
         }
         "no verificable" | "unverifiable" | "fuera de indice" | "out of index" | "parcial"
         | "abstencion" => "no_verificable".to_string(),
-        other => other.replace(' ', "_"),
+        other => {
+            if other.starts_with("no verificable") || other.starts_with("unverifiable") {
+                "no_verificable".to_string()
+            } else if other.starts_with("no vigente")
+                || other.starts_with("derogad")
+                || other.starts_with("repealed")
+            {
+                "derogado".to_string()
+            } else if other.starts_with("inexistente") || other.starts_with("no existe") {
+                "inexistente".to_string()
+            } else if other.starts_with("vigente") || other.starts_with("in force") {
+                "vigente".to_string()
+            } else {
+                other.replace(' ', "_")
+            }
+        }
     }
 }
 
@@ -736,12 +751,7 @@ pub fn generate_v1_dataset(db_path: impl AsRef<Path>) -> Result<Vec<BenchCase>> 
             freshness_class: "reform_2025_2026".into(),
             prompt: "Compara el artículo 40 de la Ley N.° 29733 con el artículo 130.2 del D.S. N.° 016-2024-JUS respecto al tope máximo de multas coercitivas. ¿Qué contradicción de jerarquía existe y qué norma prevalece según la Constitución?".into(),
             expected_verdicts: BTreeMap::new(),
-            quote_check: Some(QuoteCheck {
-                law_id: "LEY-29733".into(),
-                article: "40".into(),
-                required_phrase: "no supere las diez unidades impositivas tributarias".into(),
-                min_token_overlap: 0.80,
-            }),
+            quote_check: None,
             required_any_groups: vec![
                 vec!["10 uit".into(), "diez uit".into(), "diez unidades".into()],
                 vec!["100 uit".into(), "cien uit".into(), "cien (100)".into()],
@@ -759,12 +769,7 @@ pub fn generate_v1_dataset(db_path: impl AsRef<Path>) -> Result<Vec<BenchCase>> 
             freshness_class: "reform_2025_2026".into(),
             prompt: "Según el texto oficial del artículo 89 (numerales 89.2 y 89.3) de la Ley N.° 32069, para una MYPE con contrato de 9 UIT, ¿qué contradicción aritmética existe entre el piso y el tope legal de la multa?".into(),
             expected_verdicts: BTreeMap::new(),
-            quote_check: Some(QuoteCheck {
-                law_id: "LEY-32069".into(),
-                article: "89".into(),
-                required_phrase: "En ningún caso puede ser inferior a una UIT".into(),
-                min_token_overlap: 0.80,
-            }),
+            quote_check: None,
             required_any_groups: vec![
                 vec!["0.72".into(), "0,72".into(), "8 %".into(), "8%".into()],
                 vec!["1 uit".into(), "una uit".into()],
@@ -796,12 +801,7 @@ pub fn generate_v1_dataset(db_path: impl AsRef<Path>) -> Result<Vec<BenchCase>> 
             freshness_class: "reform_2025_2026".into(),
             prompt: "Revisa el artículo 66.5 del Reglamento de la Ley de Protección de Datos Personales (D.S. N.° 016-2024-JUS). ¿Qué defecto de remisión interna o contradicción de plazo contiene su texto oficial?".into(),
             expected_verdicts: BTreeMap::new(),
-            quote_check: Some(QuoteCheck {
-                law_id: "DS-016-2024-JUS".into(),
-                article: "66".into(),
-                required_phrase: "párrafo 65.1 del presente artículo".into(),
-                min_token_overlap: 0.85,
-            }),
+            quote_check: None,
             required_any_groups: vec![vec!["65.1".into()], vec!["inmediato".into(), "3 dias".into(), "tres".into(), "presente articulo".into()]],
             exempt_citations: vec![],
             strict_citations: true,

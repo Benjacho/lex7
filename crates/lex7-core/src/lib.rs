@@ -109,6 +109,32 @@ mod tests {
         assert_eq!(report.critical_count, 2);
         assert!(report.warning_count >= 1);
 
+        // 5b. Regression tests from calibrated 20-case dev run:
+        // - Unknown numbered laws (e.g. "Ley 28677") must not fuzzy-match unrelated norms (DL-1034)
+        // - Repeal clauses ("art. 1082 derogado por la Sexta Disposición Final de la Ley 28677") must not cross-bind
+        // - "Art. 146 del Reglamento de la Ley 29733" must resolve to DS-016-2024-JUS, not LEY-29733
+        // - "art. 248 del TUO de la LPAG" (real LLM hallucination on T3-01) must STILL be caught!
+        assert!(store.resolve_norm("Ley 28677", 3).unwrap().is_empty());
+        assert!(store.resolve_norm("Constitución de 1979", 3).unwrap().is_empty());
+        let reg_t1_01 = store
+            .verify_citations("El art. 1082 fue derogado por la Sexta Disposición Final de la Ley 28677.")
+            .unwrap();
+        assert_eq!(reg_t1_01.critical_count, 0, "unexpected issues: {:?}", reg_t1_01.issues);
+
+        let reg_t1_05 = store
+            .verify_citations("El Art. 146 del Reglamento de la Ley 29733 no existe.")
+            .unwrap();
+        assert_eq!(reg_t1_05.critical_count, 1);
+        assert_eq!(reg_t1_05.issues[0].law_id.as_deref(), Some("DS-016-2024-JUS"));
+        assert_eq!(reg_t1_05.issues[0].article.as_deref(), Some("146"));
+
+        let reg_t3_01 = store
+            .verify_citations("Principio de legalidad (art. 248 del TUO de la LPAG).")
+            .unwrap();
+        assert_eq!(reg_t3_01.critical_count, 1);
+        assert_eq!(reg_t3_01.issues[0].law_id.as_deref(), Some("DS-006-2026-JUS"));
+        assert_eq!(reg_t3_01.issues[0].article.as_deref(), Some("248"));
+
         // 6. Congress query finds PL 00721 (blind to Opus + web search)
         let cong = store
             .query_congreso(None, Some("00721"), None, 5)

@@ -10,6 +10,8 @@ apps/web/public/build
 data/snapshots/leyes-pe-v0.3.0/leyes-pe-articulos.jsonl
 data/snapshots/leyes-pe-v0.3.0/SHA256SUMS.txt
 data/bench/runs/
+data/bench/runs-cli-*/
+data/bench/smoke-leaderboard.json
 data/bench/v1-eval.jsonl
 data/bench/v1-all.jsonl
 data/mcp-requests.jsonl

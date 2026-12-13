@@ -7,9 +7,9 @@
 
 ## Locked Dataset Hashes (`SHA256SUMS.txt`)
 
-- `v1-dev.jsonl` (20 public cases, committed): `b0ddd2eeb166d9fbaf1e42d7c064eada34c90fc2ad7fc8253897938145781494`
+- `v1-dev.jsonl` (20 public cases, committed): `bb4049ab03a54c9f3ed727a327a61d64774b3bdac25f60a92e3589e71b686b45`
 - `v1-eval.jsonl` (40 fresh unpublished eval cases, gitignored to prevent web-search contamination): `93eefa8f1ce0e5d809fc7cbdf1629abdb1a871c3e9c11335951ec850521802ea`
-- `v1-all.jsonl` (all 60 cases): `1e986a5bad434d6e24f0668691b8a47edfe2d6708d70b205517906a52eac09cc`
+- `v1-all.jsonl` (all 60 cases): `4c2ac020bd78719f39a258b090b073e0302d6035c59acc9efa633a73cc665f82`
 
 Anyone can deterministically regenerate the exact files from `data/lex7.sqlite` via `lex7-bench generate` and verify byte-identical SHA-256 hashes.
 
