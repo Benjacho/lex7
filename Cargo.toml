@@ -1,0 +1,27 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/lex7-core",
+    "crates/lex7-mcp",
+    "crates/lex7-bench",
+    "apps/web",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+
+[workspace.dependencies]
+anyhow = "1.0"
+regex = "1.11"
+rusqlite = { version = "0.43", features = ["bundled", "modern_sqlite"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+unicode-normalization = "0.1"
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false

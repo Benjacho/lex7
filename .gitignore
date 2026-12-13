@@ -1,0 +1,12 @@
+/target
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+.env
+apps/web/.env
+.DS_Store
+apps/web/node_modules
+apps/web/public/build
+data/snapshots/leyes-pe-v0.3.0/leyes-pe-articulos.jsonl
+data/snapshots/leyes-pe-v0.3.0/SHA256SUMS.txt
+data/bench/runs/

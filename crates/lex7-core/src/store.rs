@@ -1,0 +1,1197 @@
+use std::collections::{HashMap, HashSet};
+use std::fs::{self, File};
+use std::io::{BufRead, BufReader};
+use std::path::Path;
+
+use anyhow::{Context, Result, anyhow};
+use regex::Regex;
+use rusqlite::{Connection, OptionalExtension, params};
+use serde_json::Value;
+use unicode_normalization::UnicodeNormalization;
+
+use crate::model::{
+    ArticleStatus, CitationIssue, CongressBillRecord, CongressFindingRecord, CongressQueryResult,
+    NormSummary, RefCheckResult, SearchHit, SnapshotMeta, VerifiedCitation, VerifyReport,
+};
+
+const SPIJ_BASE: &str = "https://spij.minjus.gob.pe/spij-ext-web/#/detallenorma/";
+
+pub struct LexStore {
+    conn: Connection,
+}
+
+impl LexStore {
+    pub fn open(path: impl AsRef<Path>) -> Result<Self> {
+        let conn = Connection::open(path.as_ref())
+            .with_context(|| format!("failed to open sqlite db {}", path.as_ref().display()))?;
+        conn.pragma_update(None, "query_only", true).ok();
+        Ok(Self { conn })
+    }
+
+    /// Build a fresh SQLite + FTS5 database from a pinned `leyes-pe` snapshot directory
+    /// (and optional `leyes-pe-articulos.jsonl` for full verbatim SPIJ article text).
+    pub fn ingest(
+        snapshot_dir: impl AsRef<Path>,
+        articles_jsonl: Option<&Path>,
+        out_db: impl AsRef<Path>,
+    ) -> Result<SnapshotMeta> {
+        let snapshot_dir = snapshot_dir.as_ref();
+        let out_db = out_db.as_ref();
+        if let Some(parent) = out_db.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        if out_db.exists() {
+            fs::remove_file(out_db)?;
+        }
+
+        let mut conn = Connection::open(out_db)?;
+        conn.execute_batch(SCHEMA_SQL)?;
+
+        let lint_raw = fs::read_to_string(snapshot_dir.join("lint-index.json"))
+            .context("missing lint-index.json in snapshot_dir")?;
+        let lint: Value = serde_json::from_str(&lint_raw)?;
+
+        let congreso_raw = fs::read_to_string(snapshot_dir.join("congreso.json"))
+            .context("missing congreso.json in snapshot_dir")?;
+        let congreso: Value = serde_json::from_str(&congreso_raw)?;
+
+        // Optional verbatim article texts keyed by (law_id, art_num)
+        let mut verbatim_map: HashMap<(String, String), (String, String)> = HashMap::new();
+        if let Some(jsonl_path) = articles_jsonl {
+            let f = File::open(jsonl_path)
+                .with_context(|| format!("failed to open {}", jsonl_path.display()))?;
+            for line in BufReader::new(f).lines() {
+                let line = line?;
+                if line.trim().is_empty() {
+                    continue;
+                }
+                let row: Value = serde_json::from_str(&line)?;
+                let law_id = row["law_id"].as_str().unwrap_or("").to_string();
+                let art = normalize_art_key(row["art"].as_str().unwrap_or(""));
+                let heading = row["heading"].as_str().unwrap_or("").to_string();
+                let text = row["text"].as_str().unwrap_or("").to_string();
+                if !law_id.is_empty() && !art.is_empty() {
+                    verbatim_map.insert((law_id, art), (heading, text));
+                }
+            }
+        }
+
+        let tx = conn.transaction()?;
+
+        let snapshot_date = lint["snapshot"]
+            .as_str()
+            .or_else(|| lint["generated_at"].as_str())
+            .unwrap_or("unknown")
+            .to_string();
+        let source = lint["source"]
+            .as_str()
+            .unwrap_or("MINJUSDH SPIJ via leyes-pe")
+            .to_string();
+
+        let mut laws_count = 0usize;
+        let mut articles_count = 0usize;
+        let mut verbatim_articles_count = 0usize;
+
+        if let Some(laws) = lint["laws"].as_array() {
+            let mut stmt_law = tx.prepare(
+                "INSERT INTO laws (id, title, short_name, spij_id, spij_url, status, replaced_by, max_num, max_int, tp_max, index_complete, aliases_json)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+            )?;
+            let mut stmt_art = tx.prepare(
+                "INSERT OR REPLACE INTO articles (law_id, art_num, status, heading, body)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+            )?;
+            let mut stmt_fts = tx.prepare(
+                "INSERT INTO articles_fts (law_id, art_num, status, title, heading, body)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            )?;
+
+            for law in laws {
+                let id = law["id"].as_str().unwrap_or("").to_string();
+                if id.is_empty() {
+                    continue;
+                }
+                let title = law["title"].as_str().unwrap_or(&id).to_string();
+                let short_name = law["short"].as_str().unwrap_or(&title).to_string();
+                let spij_id = law["spij_id"].as_str().unwrap_or("").to_string();
+                let spij_url = if spij_id.is_empty() {
+                    String::new()
+                } else {
+                    format!("{SPIJ_BASE}{spij_id}")
+                };
+                let status_raw = law["status"].as_str().unwrap_or("in_force");
+                let status = if status_raw.to_lowercase().contains("repeal")
+                    || status_raw.to_lowercase().contains("derog")
+                {
+                    "repealed"
+                } else {
+                    "in_force"
+                };
+                let replaced_by = law["replaced_by"].as_str().map(|s| s.to_string());
+                let aliases: Vec<String> = law["aliases"]
+                    .as_array()
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(|v| v.as_str().map(|s| s.to_string()))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+
+                let live_arts: Vec<String> = law["articles"]
+                    .as_array()
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(|v| v.as_str().map(normalize_art_key))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                let repealed_arts: Vec<String> = law["repealed"]
+                    .as_array()
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(|v| v.as_str().map(normalize_art_key))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+
+                let mut all_arts: HashSet<String> = HashSet::new();
+                for a in &live_arts {
+                    all_arts.insert(a.clone());
+                }
+                for a in &repealed_arts {
+                    all_arts.insert(a.clone());
+                }
+
+                // Exact leyes-pe completeness check
+                let mut max_int: i64 = 0;
+                let mut suf_max: i64 = 0;
+                let mut tp_max = String::new();
+                for a in &all_arts {
+                    if a.chars().all(|c| c.is_ascii_digit()) {
+                        if let Ok(n) = a.parse::<i64>() {
+                            max_int = max_int.max(n);
+                        }
+                    } else if let Some(rest) = a.strip_prefix("TP-") {
+                        if !rest.is_empty() && rest.chars().all(|c| "IVXL".contains(c)) {
+                            if tp_max.is_empty() || roman_val(rest) > roman_val(&tp_max) {
+                                tp_max = rest.to_string();
+                            }
+                        }
+                    } else if let Some((head, _)) = a.split_once('-') {
+                        if head.chars().all(|c| c.is_ascii_digit()) {
+                            if let Ok(n) = head.parse::<i64>() {
+                                suf_max = suf_max.max(n);
+                            }
+                        }
+                    }
+                }
+                let ints = (1..=max_int)
+                    .filter(|n| all_arts.contains(&n.to_string()))
+                    .count() as i64;
+                let raw_max_num = law["max_num"].as_i64().unwrap_or(0);
+                let max_num = if raw_max_num > 0 { raw_max_num } else { max_int };
+                let index_complete =
+                    max_int > 0 && ints == max_int && suf_max <= max_int && max_num == max_int;
+
+                stmt_law.execute(params![
+                    id,
+                    title,
+                    short_name,
+                    spij_id,
+                    spij_url,
+                    status,
+                    replaced_by,
+                    max_num,
+                    max_int,
+                    tp_max,
+                    if index_complete { 1i64 } else { 0i64 },
+                    serde_json::to_string(&aliases)?,
+                ])?;
+                laws_count += 1;
+
+                let repealed_set: HashSet<&str> =
+                    repealed_arts.iter().map(|s| s.as_str()).collect();
+                for art_num in all_arts {
+                    let art_status = if repealed_set.contains(art_num.as_str()) {
+                        "repealed"
+                    } else {
+                        "in_force"
+                    };
+                    let (heading, body) = match verbatim_map.get(&(id.clone(), art_num.clone())) {
+                        Some((h, b)) => {
+                            verbatim_articles_count += 1;
+                            (h.clone(), b.clone())
+                        }
+                        None => (format!("Artículo {art_num}"), String::new()),
+                    };
+                    stmt_art.execute(params![id, art_num, art_status, heading, body])?;
+                    stmt_fts.execute(params![id, art_num, art_status, title, heading, body])?;
+                    articles_count += 1;
+                }
+            }
+        }
+
+        // Repealed laws rules
+        if let Some(rep_laws) = lint["repealed_laws"].as_array() {
+            let mut stmt = tx.prepare(
+                "INSERT OR REPLACE INTO repealed_laws (id, regex, label, replaced_by, spij_id, replaced_spij)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            )?;
+            for rl in rep_laws {
+                stmt.execute(params![
+                    rl["id"].as_str().unwrap_or(""),
+                    rl["regex"].as_str().unwrap_or(""),
+                    rl["label"].as_str().unwrap_or(""),
+                    rl["replaced_by"].as_str().unwrap_or(""),
+                    rl["spij_id"].as_str().unwrap_or(""),
+                    rl["replaced_spij"].as_str().unwrap_or(""),
+                ])?;
+            }
+        }
+
+        // Stale agency rules
+        if let Some(agencies) = lint["stale_agencies"].as_array() {
+            let mut stmt = tx.prepare(
+                "INSERT INTO stale_agencies (regex, old_name, current_name, note, spij_id)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+            )?;
+            for ag in agencies {
+                stmt.execute(params![
+                    ag["regex"].as_str().unwrap_or(""),
+                    ag["old"].as_str().unwrap_or(""),
+                    ag["current"].as_str().unwrap_or(""),
+                    ag["note"].as_str().unwrap_or(""),
+                    ag["spij_id"].as_str().unwrap_or(""),
+                ])?;
+            }
+        }
+
+        // Congress findings & bills
+        let mut congreso_findings_count = 0usize;
+        if let Some(findings) = congreso["findings"].as_array() {
+            let mut stmt = tx.prepare(
+                "INSERT OR REPLACE INTO congreso_findings
+                 (id, pls_json, category, severity, title, law_id, law_art, law_quote, explanation, impact, issue_no, issue_state)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+            )?;
+            let mut stmt_fts = tx.prepare(
+                "INSERT INTO congreso_fts (kind, ref_id, title, body) VALUES (?1, ?2, ?3, ?4)",
+            )?;
+            for f in findings {
+                let id = f["id"].as_str().unwrap_or("").to_string();
+                let pls: Vec<String> = f["pls"]
+                    .as_array()
+                    .map(|a| {
+                        a.iter()
+                            .filter_map(|v| v.as_str().map(|s| s.to_string()))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                let cat = f["cat"].as_str().unwrap_or("").to_string();
+                let sev = f["sev"].as_str().unwrap_or("").to_string();
+                let title = f["title"].as_str().unwrap_or("").to_string();
+                let law_id = f["law"]["id"].as_str().map(|s| s.to_string());
+                let law_art = f["law"]["art"].as_str().map(|s| s.to_string());
+                let law_quote = f["lawQuote"].as_str().map(|s| s.to_string());
+                let explanation = f["explanation"].as_str().unwrap_or("").to_string();
+                let impact = f["impact"].as_str().unwrap_or("").to_string();
+                let issue_no = f["issue"]["no"].as_i64();
+                let issue_state = f["issue"]["state"].as_str().map(|s| s.to_string());
+
+                stmt.execute(params![
+                    id,
+                    serde_json::to_string(&pls)?,
+                    cat,
+                    sev,
+                    title,
+                    law_id,
+                    law_art,
+                    law_quote,
+                    explanation,
+                    impact,
+                    issue_no,
+                    issue_state,
+                ])?;
+                let body = format!("{} {} {}", pls.join(" "), explanation, impact);
+                stmt_fts.execute(params!["finding", id, title, body])?;
+                congreso_findings_count += 1;
+            }
+        }
+
+        if let Some(bills) = congreso["bills"].as_array() {
+            let mut stmt = tx.prepare(
+                "INSERT OR REPLACE INTO congreso_bills
+                 (id, camara, estado, grupo, autor, stage, fecha, portal, pdf, titulo, findings_count)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+            )?;
+            let mut stmt_fts = tx.prepare(
+                "INSERT INTO congreso_fts (kind, ref_id, title, body) VALUES (?1, ?2, ?3, ?4)",
+            )?;
+            for b in bills {
+                let id = b["id"].as_str().unwrap_or("").to_string();
+                let titulo = b["titulo"].as_str().unwrap_or("").to_string();
+                let autor = b["autor"].as_str().unwrap_or("").to_string();
+                let grupo = b["grupo"].as_str().unwrap_or("").to_string();
+                let fcount = b["findings"]
+                    .as_array()
+                    .map(|a| a.len() as i64)
+                    .unwrap_or(0);
+                stmt.execute(params![
+                    id,
+                    b["camara"].as_str().unwrap_or(""),
+                    b["estado"].as_str().unwrap_or(""),
+                    grupo,
+                    autor,
+                    b["stage"].as_str().unwrap_or(""),
+                    b["fecha"].as_str().unwrap_or(""),
+                    b["portal"].as_str().unwrap_or(""),
+                    b["pdf"].as_str().unwrap_or(""),
+                    titulo,
+                    fcount,
+                ])?;
+                let body = format!("{id} {autor} {grupo}");
+                stmt_fts.execute(params!["bill", id, titulo, body])?;
+            }
+        }
+
+        // Save meta
+        let mut stmt_meta =
+            tx.prepare("INSERT OR REPLACE INTO meta (key, value) VALUES (?1, ?2)")?;
+        stmt_meta.execute(params!["snapshot_date", snapshot_date])?;
+        stmt_meta.execute(params!["source", source])?;
+        stmt_meta.execute(params!["laws_count", laws_count.to_string()])?;
+        stmt_meta.execute(params!["articles_count", articles_count.to_string()])?;
+        stmt_meta.execute(params![
+            "verbatim_articles_count",
+            verbatim_articles_count.to_string()
+        ])?;
+        stmt_meta.execute(params![
+            "congreso_findings_count",
+            congreso_findings_count.to_string()
+        ])?;
+
+        drop(stmt_meta);
+        tx.commit()?;
+
+        Ok(SnapshotMeta {
+            snapshot_date,
+            source,
+            laws_count,
+            articles_count,
+            verbatim_articles_count,
+            congreso_findings_count,
+        })
+    }
+
+    pub fn meta(&self) -> Result<SnapshotMeta> {
+        let get = |k: &str| -> String {
+            self.conn
+                .query_row("SELECT value FROM meta WHERE key = ?1", params![k], |r| {
+                    r.get::<_, String>(0)
+                })
+                .unwrap_or_default()
+        };
+        Ok(SnapshotMeta {
+            snapshot_date: get("snapshot_date"),
+            source: get("source"),
+            laws_count: get("laws_count").parse().unwrap_or(0),
+            articles_count: get("articles_count").parse().unwrap_or(0),
+            verbatim_articles_count: get("verbatim_articles_count").parse().unwrap_or(0),
+            congreso_findings_count: get("congreso_findings_count").parse().unwrap_or(0),
+        })
+    }
+
+    pub fn all_norms(&self) -> Result<Vec<NormSummary>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, title, short_name, spij_id, spij_url, status, replaced_by, max_num, index_complete, aliases_json
+             FROM laws ORDER BY id",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            let aliases_json: String = r.get(9)?;
+            let aliases: Vec<String> = serde_json::from_str(&aliases_json).unwrap_or_default();
+            Ok(NormSummary {
+                id: r.get(0)?,
+                title: r.get(1)?,
+                short_name: r.get(2)?,
+                spij_id: r.get(3)?,
+                spij_url: r.get(4)?,
+                status: r.get(5)?,
+                replaced_by: r.get(6)?,
+                max_num: r.get(7)?,
+                index_complete: r.get::<_, i64>(8)? != 0,
+                aliases,
+            })
+        })?;
+        rows.collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(Into::into)
+    }
+
+    /// Resolve a fuzzy Peruvian norm query (e.g. "LPAG", "Ley 32069", "D.S. 055-99-EF",
+    /// "TUO del IGV", "Constitución") into ranked canonical `NormSummary` matches.
+    pub fn resolve_norm(&self, query: &str, limit: usize) -> Result<Vec<NormSummary>> {
+        let q_norm = normalize_text(query);
+        let q_compact = compact_norm_id(query);
+        if q_norm.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        let norms = self.all_norms()?;
+        let mut scored: Vec<(i32, NormSummary)> = Vec::new();
+
+        for n in norms {
+            let mut score = 0i32;
+            let id_compact = compact_norm_id(&n.id);
+            let title_norm = normalize_text(&n.title);
+            let short_norm = normalize_text(&n.short_name);
+
+            if id_compact == q_compact {
+                score = 1000;
+            } else if n
+                .aliases
+                .iter()
+                .any(|a| normalize_text(a) == q_norm || compact_norm_id(a) == q_compact)
+            {
+                score = 900;
+            } else if short_norm == q_norm || title_norm == q_norm {
+                score = 850;
+            } else if !q_compact.is_empty() && id_compact.contains(&q_compact) {
+                score = 700;
+            } else {
+                // Token overlap score across title, short_name, aliases, and id
+                let haystack = format!(
+                    "{} {} {} {}",
+                    normalize_text(&n.id),
+                    title_norm,
+                    short_norm,
+                    n.aliases
+                        .iter()
+                        .map(|a| normalize_text(a))
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                );
+                let tokens: Vec<&str> = q_norm
+                    .split_whitespace()
+                    .filter(|t| t.len() >= 2 && !is_stopword(t))
+                    .collect();
+                if !tokens.is_empty() {
+                    let matched = tokens.iter().filter(|t| haystack.contains(**t)).count();
+                    if matched == tokens.len() {
+                        score = 600 + (matched as i32 * 20);
+                    } else if matched > 0 {
+                        score = (matched as i32 * 100) / (tokens.len() as i32);
+                    }
+                }
+            }
+
+            // Slight preference for in_force over repealed when scores tie
+            if score > 0 {
+                if n.status == "in_force" {
+                    score += 5;
+                }
+                scored.push((score, n));
+            }
+        }
+
+        scored.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.id.cmp(&b.1.id)));
+        Ok(scored.into_iter().take(limit).map(|(_, n)| n).collect())
+    }
+
+    /// Verify an article reference against the SPIJ snapshot (4-state: in_force, repealed,
+    /// missing, unverifiable) and return verbatim text when present.
+    pub fn get_article(&self, law_query: &str, art_query: &str) -> Result<RefCheckResult> {
+        let matches = self.resolve_norm(law_query, 1)?;
+        let law = matches
+            .into_iter()
+            .next()
+            .ok_or_else(|| anyhow!("unknown norm: '{law_query}'"))?;
+
+        let art_key = normalize_art_key(art_query);
+        if art_key.is_empty() {
+            return Err(anyhow!("invalid article designation: '{art_query}'"));
+        }
+
+        let row: Option<(String, String, String)> = self
+            .conn
+            .query_row(
+                "SELECT status, heading, body FROM articles WHERE law_id = ?1 AND art_num = ?2",
+                params![law.id, art_key],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .optional()?;
+
+        if law.status == "repealed" {
+            let repl = law
+                .replaced_by
+                .as_deref()
+                .map(|r| format!(" Reemplazada por: {r}."))
+                .unwrap_or_default();
+            return Ok(RefCheckResult {
+                status: ArticleStatus::Repealed,
+                reason: "law_repealed".to_string(),
+                law_id: law.id,
+                law_title: law.title.clone(),
+                law_status: law.status,
+                replaced_by: law.replaced_by,
+                article: art_key,
+                spij_id: law.spij_id,
+                spij_url: law.spij_url,
+                max_num: law.max_num,
+                index_complete: law.index_complete,
+                heading: row.as_ref().map(|r| r.1.clone()),
+                text: row
+                    .as_ref()
+                    .filter(|r| !r.2.is_empty())
+                    .map(|r| r.2.clone()),
+                explanation: format!("La norma {} figura como derogada en el SPIJ.{repl}", law.title),
+            });
+        }
+
+        if let Some((art_status, heading, body)) = row {
+            let text_opt = if body.is_empty() { None } else { Some(body) };
+            if art_status == "repealed" {
+                return Ok(RefCheckResult {
+                    status: ArticleStatus::Repealed,
+                    reason: "article_repealed".to_string(),
+                    law_id: law.id,
+                    law_title: law.title.clone(),
+                    law_status: law.status,
+                    replaced_by: law.replaced_by,
+                    article: art_key.clone(),
+                    spij_id: law.spij_id,
+                    spij_url: law.spij_url,
+                    max_num: law.max_num,
+                    index_complete: law.index_complete,
+                    heading: Some(heading),
+                    text: text_opt,
+                    explanation: format!(
+                        "El art. {art_key} de {} figura como DEROGADO en el texto consolidado del SPIJ.",
+                        law.title
+                    ),
+                });
+            }
+            return Ok(RefCheckResult {
+                status: ArticleStatus::InForce,
+                reason: "in_index".to_string(),
+                law_id: law.id,
+                law_title: law.title.clone(),
+                law_status: law.status,
+                replaced_by: law.replaced_by,
+                article: art_key.clone(),
+                spij_id: law.spij_id,
+                spij_url: law.spij_url,
+                max_num: law.max_num,
+                index_complete: law.index_complete,
+                heading: Some(heading),
+                text: text_opt,
+                explanation: format!(
+                    "El art. {art_key} de {} existe y está VIGENTE en el texto consolidado del SPIJ.",
+                    law.title
+                ),
+            });
+        }
+
+        // Not in index: distinguish missing (provable on complete index) vs unverifiable (partial index or suffix)
+        if !law.index_complete {
+            return Ok(RefCheckResult {
+                status: ArticleStatus::Unverifiable,
+                reason: "index_partial".to_string(),
+                law_id: law.id,
+                law_title: law.title.clone(),
+                law_status: law.status,
+                replaced_by: law.replaced_by,
+                article: art_key,
+                spij_id: law.spij_id,
+                spij_url: law.spij_url,
+                max_num: law.max_num,
+                index_complete: false,
+                heading: None,
+                text: None,
+                explanation: format!(
+                    "El índice SPIJ de {} es parcial; no se puede probar inexistencia sin consultar el texto oficial.",
+                    law.title
+                ),
+            });
+        }
+
+        if let Ok(n) = art_key.parse::<i64>() {
+            let reason = if n > law.max_num {
+                "beyond_last_article"
+            } else {
+                "absent_from_complete_index"
+            };
+            return Ok(RefCheckResult {
+                status: ArticleStatus::Missing,
+                reason: reason.to_string(),
+                law_id: law.id,
+                law_title: law.title.clone(),
+                law_status: law.status,
+                replaced_by: law.replaced_by,
+                article: art_key.clone(),
+                spij_id: law.spij_id,
+                spij_url: law.spij_url,
+                max_num: law.max_num,
+                index_complete: true,
+                heading: None,
+                text: None,
+                explanation: format!(
+                    "El art. {art_key} NO existe en {} (el texto consolidado del SPIJ termina en el art. {}).",
+                    law.title, law.max_num
+                ),
+            });
+        }
+
+        Ok(RefCheckResult {
+            status: ArticleStatus::Unverifiable,
+            reason: "unregistered_suffix".to_string(),
+            law_id: law.id,
+            law_title: law.title.clone(),
+            law_status: law.status,
+            replaced_by: law.replaced_by,
+            article: art_key,
+            spij_id: law.spij_id,
+            spij_url: law.spij_url,
+            max_num: law.max_num,
+            index_complete: law.index_complete,
+            heading: None,
+            text: None,
+            explanation: format!(
+                "No registrado en el snapshot del SPIJ para {} (puede ser un sufijo nuevo o título preliminar).",
+                law.title
+            ),
+        })
+    }
+
+    pub fn search_articles(
+        &self,
+        query: &str,
+        law_filter: Option<&str>,
+        limit: usize,
+    ) -> Result<Vec<SearchHit>> {
+        let resolved_law_id = match law_filter {
+            Some(lq) if !lq.trim().is_empty() => {
+                self.resolve_norm(lq, 1)?.into_iter().next().map(|n| n.id)
+            }
+            _ => None,
+        };
+
+        let fts_query = build_fts_query(query);
+        if fts_query.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        let sql = if resolved_law_id.is_some() {
+            "SELECT f.law_id, l.title, f.art_num, f.status, f.heading,
+                    snippet(articles_fts, 5, '[', ']', '...', 24) AS snip,
+                    l.spij_url, bm25(articles_fts) AS rank
+             FROM articles_fts f
+             JOIN laws l ON l.id = f.law_id
+             WHERE articles_fts MATCH ?1 AND f.law_id = ?2
+             ORDER BY rank
+             LIMIT ?3"
+        } else {
+            "SELECT f.law_id, l.title, f.art_num, f.status, f.heading,
+                    snippet(articles_fts, 5, '[', ']', '...', 24) AS snip,
+                    l.spij_url, bm25(articles_fts) AS rank
+             FROM articles_fts f
+             JOIN laws l ON l.id = f.law_id
+             WHERE articles_fts MATCH ?1
+             ORDER BY rank
+             LIMIT ?2"
+        };
+
+        let mut stmt = self.conn.prepare(sql)?;
+        let map_row = |r: &rusqlite::Row<'_>| -> rusqlite::Result<SearchHit> {
+            let heading: String = r.get(4)?;
+            let snip: String = r.get(5)?;
+            Ok(SearchHit {
+                law_id: r.get(0)?,
+                law_title: r.get(1)?,
+                art_num: r.get(2)?,
+                status: r.get(3)?,
+                heading: heading.clone(),
+                snippet: if snip.trim().is_empty() { heading } else { snip },
+                spij_url: r.get(6)?,
+                rank: r.get(7)?,
+            })
+        };
+
+        let hits = if let Some(lid) = resolved_law_id {
+            stmt.query_map(params![fts_query, lid, limit as i64], map_row)?
+                .collect::<rusqlite::Result<Vec<_>>>()?
+        } else {
+            stmt.query_map(params![fts_query, limit as i64], map_row)?
+                .collect::<rusqlite::Result<Vec<_>>>()?
+        };
+
+        Ok(hits)
+    }
+
+    /// Deterministically verify Peruvian citations, repealed laws, and extinct public agencies
+    /// inside any free-form text (legal memo, brief, or LLM response).
+    pub fn verify_citations(&self, text: &str) -> Result<VerifyReport> {
+        let meta = self.meta()?;
+        let mut issues: Vec<CitationIssue> = Vec::new();
+        let mut verified: Vec<VerifiedCitation> = Vec::new();
+        let mut seen_refs: HashSet<(String, String)> = HashSet::new();
+
+        // 1. Detect explicit article + norm citations (e.g. "art. 210 del D.S. 006-2026-JUS",
+        //    "artículo 34-A del TUO del IGV", "art. 285 de la Ley N.° 27287")
+        let cite_re = Regex::new(
+            r"(?i)\b(?:art[ií]culos?|arts?\.?)\s+(?P<art>(?:TP-[IVXL]+|\d+(?:\s*-\s*[A-Z]{1,2})?))\b(?:[^.;\n]{0,45}?)\b(?:del?\s+la\s+|del\s+|de\s+)(?P<law>(?:D\.?\s*S\.?\s*(?:N\.?\s*[°º]?\s*)?\d{2,3}-\d{2,4}-[A-Z]{2,5}|D\.?\s*Leg\.?\s*(?:N\.?\s*[°º]?\s*)?\d{2,5}|D\.?\s*L\.?\s*(?:N\.?\s*[°º]?\s*)?\d{2,5}|Ley\s+(?:Org[aá]nica\s+)?(?:N\.?\s*[°º]?\s*)?\d{4,5}|R\.?\s*M\.?\s*(?:N\.?\s*[°º]?\s*)?\d{2,4}-\d{2,4}-[A-Z]{2,5}|TUO\s+(?:de\s+la\s+|del\s+)?(?:LPAG|Ley\s+del\s+IGV|IGV|C[oó]digo\s+Procesal\s+Civil|C[oó]digo\s+Tributario|Ley\s+N\.?\s*[°º]?\s*\d{4,5})|Ley\s+del\s+IGV|Constituci[oó]n(?:\s+Pol[ií]tica(?:\s+del\s+Per[uú])?(?:\s+de\s+1993)?)?|C[oó]digo\s+(?:Civil|Penal|Procesal\s+Civil|Procesal\s+Penal|Procesal\s+Constitucional|Tributario|de\s+Ejecuci[oó]n\s+Penal)|LPAG|CPC))"
+        )?;
+
+        for cap in cite_re.captures_iter(text) {
+            let full_match = cap.get(0).map(|m| m.as_str()).unwrap_or("");
+            let art_raw = cap.name("art").map(|m| m.as_str()).unwrap_or("");
+            let law_raw = cap.name("law").map(|m| m.as_str()).unwrap_or("");
+            if let Ok(res) = self.get_article(law_raw, art_raw) {
+                let key = (res.law_id.clone(), res.article.clone());
+                if !seen_refs.insert(key) {
+                    continue;
+                }
+                verified.push(VerifiedCitation {
+                    law_id: res.law_id.clone(),
+                    article: res.article.clone(),
+                    status: res.status.clone(),
+                    quote: full_match.to_string(),
+                    spij_url: res.spij_url.clone(),
+                });
+                match res.status {
+                    ArticleStatus::Missing => issues.push(CitationIssue {
+                        level: "critical".to_string(),
+                        kind: "missing_article".to_string(),
+                        title: format!("Artículo inexistente: {} art. {}", res.law_id, res.article),
+                        quote: full_match.to_string(),
+                        law_id: Some(res.law_id),
+                        article: Some(res.article),
+                        explanation: res.explanation,
+                        suggestion: Some(format!(
+                            "Verifica la numeración vigente (último artículo registrado: {}).",
+                            res.max_num
+                        )),
+                        spij_url: Some(res.spij_url),
+                    }),
+                    ArticleStatus::Repealed => issues.push(CitationIssue {
+                        level: "critical".to_string(),
+                        kind: if res.reason == "law_repealed" {
+                            "repealed_law_ref".to_string()
+                        } else {
+                            "repealed_article".to_string()
+                        },
+                        title: format!("Cita derogada: {} art. {}", res.law_id, res.article),
+                        quote: full_match.to_string(),
+                        law_id: Some(res.law_id),
+                        article: Some(res.article),
+                        explanation: res.explanation,
+                        suggestion: res.replaced_by.map(|r| format!("Reemplazada por: {r}")),
+                        spij_url: Some(res.spij_url),
+                    }),
+                    ArticleStatus::InForce | ArticleStatus::Unverifiable => {}
+                }
+            }
+        }
+
+        // 2. Repealed laws cited anywhere in text
+        let mut stmt_rep = self.conn.prepare(
+            "SELECT id, regex, label, replaced_by, spij_id FROM repealed_laws",
+        )?;
+        let rep_rows = stmt_rep.query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, String>(3)?,
+                r.get::<_, String>(4)?,
+            ))
+        })?;
+        for row in rep_rows.flatten() {
+            let (id, rx_str, label, replaced_by, spij_id) = row;
+            if let Ok(rx) = Regex::new(&format!("(?i){rx_str}")) {
+                if let Some(m) = rx.find(text) {
+                    issues.push(CitationIssue {
+                        level: "warning".to_string(),
+                        kind: "repealed_law_mention".to_string(),
+                        title: format!("Norma derogada mencionada: {id}"),
+                        quote: m.as_str().to_string(),
+                        law_id: Some(id),
+                        article: None,
+                        explanation: format!("{label} se encuentra derogada."),
+                        suggestion: Some(format!("Norma vigente sustituta: {replaced_by}")),
+                        spij_url: if spij_id.is_empty() {
+                            None
+                        } else {
+                            Some(format!("{SPIJ_BASE}{spij_id}"))
+                        },
+                    });
+                }
+            }
+        }
+
+        // 3. Extinct / renamed Peruvian agencies
+        let mut stmt_ag = self.conn.prepare(
+            "SELECT regex, old_name, current_name, note, spij_id FROM stale_agencies",
+        )?;
+        let ag_rows = stmt_ag.query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, String>(3)?,
+                r.get::<_, String>(4)?,
+            ))
+        })?;
+        for row in ag_rows.flatten() {
+            let (rx_str, old_name, current_name, note, spij_id) = row;
+            if let Ok(rx) = Regex::new(&format!("(?i){rx_str}")) {
+                if let Some(m) = rx.find(text) {
+                    issues.push(CitationIssue {
+                        level: "warning".to_string(),
+                        kind: "stale_agency".to_string(),
+                        title: format!("Entidad reemplazada: {old_name}"),
+                        quote: m.as_str().to_string(),
+                        law_id: None,
+                        article: None,
+                        explanation: note,
+                        suggestion: Some(format!("Reemplazar por: {current_name}")),
+                        spij_url: if spij_id.is_empty() {
+                            None
+                        } else {
+                            Some(format!("{SPIJ_BASE}{spij_id}"))
+                        },
+                    });
+                }
+            }
+        }
+
+        let critical_count = issues.iter().filter(|i| i.level == "critical").count();
+        let warning_count = issues.iter().filter(|i| i.level == "warning").count();
+        let live_citations_count = verified
+            .iter()
+            .filter(|v| v.status == ArticleStatus::InForce)
+            .count();
+        let unverifiable_count = verified
+            .iter()
+            .filter(|v| v.status == ArticleStatus::Unverifiable)
+            .count();
+
+        Ok(VerifyReport {
+            snapshot: meta.snapshot_date,
+            critical_count,
+            warning_count,
+            live_citations_count,
+            unverifiable_count,
+            issues,
+            verified_citations: verified,
+        })
+    }
+
+    pub fn query_congreso(
+        &self,
+        query: Option<&str>,
+        pl: Option<&str>,
+        law_filter: Option<&str>,
+        limit: usize,
+    ) -> Result<CongressQueryResult> {
+        let resolved_law = match law_filter {
+            Some(lq) if !lq.trim().is_empty() => {
+                self.resolve_norm(lq, 1)?.into_iter().next().map(|n| n.id)
+            }
+            _ => None,
+        };
+        let pl_norm = pl.map(|s| s.trim().to_uppercase());
+        let q_norm = query.map(normalize_text).filter(|s| !s.is_empty());
+
+        let mut stmt_f = self.conn.prepare(
+            "SELECT id, pls_json, category, severity, title, law_id, law_art, law_quote, explanation, impact, issue_no, issue_state
+             FROM congreso_findings ORDER BY COALESCE(issue_no, 999), id",
+        )?;
+        let all_findings: Vec<CongressFindingRecord> = stmt_f
+            .query_map([], |r| {
+                let pls_json: String = r.get(1)?;
+                let pls: Vec<String> = serde_json::from_str(&pls_json).unwrap_or_default();
+                Ok(CongressFindingRecord {
+                    id: r.get(0)?,
+                    pls,
+                    category: r.get(2)?,
+                    severity: r.get(3)?,
+                    title: r.get(4)?,
+                    law_id: r.get(5)?,
+                    law_art: r.get(6)?,
+                    law_quote: r.get(7)?,
+                    explanation: r.get(8)?,
+                    impact: r.get(9)?,
+                    issue_no: r.get(10)?,
+                    issue_state: r.get(11)?,
+                })
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+
+        let findings: Vec<CongressFindingRecord> = all_findings
+            .into_iter()
+            .filter(|f| {
+                if let Some(ref p) = pl_norm {
+                    if !f.pls.iter().any(|x| x.to_uppercase().contains(p)) {
+                        return false;
+                    }
+                }
+                if let Some(ref lid) = resolved_law {
+                    if f.law_id.as_deref() != Some(lid.as_str()) {
+                        return false;
+                    }
+                }
+                if let Some(ref q) = q_norm {
+                    let hay = normalize_text(&format!(
+                        "{} {} {} {}",
+                        f.title,
+                        f.explanation,
+                        f.impact,
+                        f.pls.join(" ")
+                    ));
+                    if !q.split_whitespace().all(|t| hay.contains(t)) {
+                        return false;
+                    }
+                }
+                true
+            })
+            .take(limit)
+            .collect();
+
+        let mut stmt_b = self.conn.prepare(
+            "SELECT id, camara, estado, grupo, autor, stage, fecha, portal, pdf, titulo, findings_count
+             FROM congreso_bills ORDER BY findings_count DESC, id",
+        )?;
+        let all_bills: Vec<CongressBillRecord> = stmt_b
+            .query_map([], |r| {
+                Ok(CongressBillRecord {
+                    id: r.get(0)?,
+                    camara: r.get(1)?,
+                    estado: r.get(2)?,
+                    grupo: r.get(3)?,
+                    autor: r.get(4)?,
+                    stage: r.get(5)?,
+                    fecha: r.get(6)?,
+                    portal: r.get(7)?,
+                    pdf: r.get(8)?,
+                    titulo: r.get(9)?,
+                    findings_count: r.get(10)?,
+                })
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+
+        let bills: Vec<CongressBillRecord> = all_bills
+            .into_iter()
+            .filter(|b| {
+                if let Some(ref p) = pl_norm {
+                    if !b.id.to_uppercase().contains(p) {
+                        return false;
+                    }
+                }
+                if let Some(ref q) = q_norm {
+                    let hay = normalize_text(&format!(
+                        "{} {} {} {}",
+                        b.id, b.titulo, b.autor, b.grupo
+                    ));
+                    if !q.split_whitespace().all(|t| hay.contains(t)) {
+                        return false;
+                    }
+                }
+                true
+            })
+            .take(limit)
+            .collect();
+
+        Ok(CongressQueryResult {
+            total_findings: findings.len(),
+            total_bills: bills.len(),
+            findings,
+            bills,
+        })
+    }
+}
+
+pub fn normalize_art_key(raw: &str) -> String {
+    let mut s = raw.trim().to_uppercase();
+    for prefix in ["ARTÍCULO ", "ARTICULO ", "ART. ", "ART ", "ARTS. "] {
+        if let Some(rest) = s.strip_prefix(prefix) {
+            s = rest.trim().to_string();
+        }
+    }
+    s = s.replace(['°', 'º'], "");
+    s = s.replace(" - ", "-").replace(" -", "-").replace("- ", "-");
+    if s == "ÚNICO" || s == "UNICO" {
+        return "UNICO".to_string();
+    }
+    s.trim().to_string()
+}
+
+pub fn normalize_text(s: &str) -> String {
+    let nfd: String = s
+        .nfd()
+        .filter(|c| !unicode_normalization::char::is_combining_mark(*c))
+        .collect();
+    let mut out = String::with_capacity(nfd.len());
+    let mut prev_space = true;
+    for c in nfd.chars() {
+        if c.is_alphanumeric() {
+            for lc in c.to_lowercase() {
+                out.push(lc);
+            }
+            prev_space = false;
+        } else if !prev_space {
+            out.push(' ');
+            prev_space = true;
+        }
+    }
+    out.trim().to_string()
+}
+
+fn compact_norm_id(s: &str) -> String {
+    let mut norm = normalize_text(s);
+    // Normalize common Peruvian prefixes so "D.S. N.° 006-2026-JUS" == "DS-006-2026-JUS"
+    norm = norm
+        .replace("decreto supremo", "ds")
+        .replace("decreto legislativo", "dl")
+        .replace("d leg", "dl")
+        .replace("d s", "ds")
+        .replace("d l", "dl")
+        .replace("r m", "rm")
+        .replace("resolucion ministerial", "rm")
+        .replace("ley organica", "ley")
+        .replace(" nro ", " ")
+        .replace(" no ", " ")
+        .replace(" n ", " ");
+    norm.chars().filter(|c| c.is_alphanumeric()).collect()
+}
+
+fn is_stopword(t: &str) -> bool {
+    matches!(
+        t,
+        "de" | "del" | "la" | "las" | "el" | "los" | "en" | "por" | "para" | "con" | "que" | "no"
+    )
+}
+
+fn build_fts_query(q: &str) -> String {
+    normalize_text(q)
+        .split_whitespace()
+        .filter(|t| t.len() >= 2 && !is_stopword(t))
+        .map(|t| format!("\"{t}\"*"))
+        .collect::<Vec<_>>()
+        .join(" AND ")
+}
+
+fn roman_val(s: &str) -> i32 {
+    let mut total = 0;
+    let mut prev = 0;
+    for c in s.chars().rev() {
+        let v = match c {
+            'I' => 1,
+            'V' => 5,
+            'X' => 10,
+            'L' => 50,
+            _ => 0,
+        };
+        if v < prev {
+            total -= v;
+        } else {
+            total += v;
+            prev = v;
+        }
+    }
+    total
+}
+
+const SCHEMA_SQL: &str = r#"
+CREATE TABLE meta (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+
+CREATE TABLE laws (
+    id TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    short_name TEXT NOT NULL,
+    spij_id TEXT NOT NULL,
+    spij_url TEXT NOT NULL,
+    status TEXT NOT NULL,
+    replaced_by TEXT,
+    max_num INTEGER NOT NULL,
+    max_int INTEGER NOT NULL,
+    tp_max TEXT NOT NULL,
+    index_complete INTEGER NOT NULL,
+    aliases_json TEXT NOT NULL
+);
+
+CREATE TABLE articles (
+    law_id TEXT NOT NULL,
+    art_num TEXT NOT NULL,
+    status TEXT NOT NULL,
+    heading TEXT NOT NULL,
+    body TEXT NOT NULL,
+    PRIMARY KEY (law_id, art_num)
+);
+
+CREATE VIRTUAL TABLE articles_fts USING fts5(
+    law_id UNINDEXED,
+    art_num UNINDEXED,
+    status UNINDEXED,
+    title,
+    heading,
+    body,
+    tokenize='unicode61 remove_diacritics 2'
+);
+
+CREATE TABLE repealed_laws (
+    id TEXT PRIMARY KEY,
+    regex TEXT NOT NULL,
+    label TEXT NOT NULL,
+    replaced_by TEXT NOT NULL,
+    spij_id TEXT NOT NULL,
+    replaced_spij TEXT NOT NULL
+);
+
+CREATE TABLE stale_agencies (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    regex TEXT NOT NULL,
+    old_name TEXT NOT NULL,
+    current_name TEXT NOT NULL,
+    note TEXT NOT NULL,
+    spij_id TEXT NOT NULL
+);
+
+CREATE TABLE congreso_findings (
+    id TEXT PRIMARY KEY,
+    pls_json TEXT NOT NULL,
+    category TEXT NOT NULL,
+    severity TEXT NOT NULL,
+    title TEXT NOT NULL,
+    law_id TEXT,
+    law_art TEXT,
+    law_quote TEXT,
+    explanation TEXT NOT NULL,
+    impact TEXT NOT NULL,
+    issue_no INTEGER,
+    issue_state TEXT
+);
+
+CREATE TABLE congreso_bills (
+    id TEXT PRIMARY KEY,
+    camara TEXT NOT NULL,
+    estado TEXT NOT NULL,
+    grupo TEXT NOT NULL,
+    autor TEXT NOT NULL,
+    stage TEXT NOT NULL,
+    fecha TEXT NOT NULL,
+    portal TEXT NOT NULL,
+    pdf TEXT NOT NULL,
+    titulo TEXT NOT NULL,
+    findings_count INTEGER NOT NULL
+);
+
+CREATE VIRTUAL TABLE congreso_fts USING fts5(
+    kind UNINDEXED,
+    ref_id UNINDEXED,
+    title,
+    body,
+    tokenize='unicode61 remove_diacritics 2'
+);
+"#;

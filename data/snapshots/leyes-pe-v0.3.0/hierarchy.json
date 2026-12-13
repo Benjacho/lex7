@@ -1,0 +1,177 @@
+{
+  "schema_version": "1.0",
+  "description": "Registro curado de conflictos entre disposiciones peruanas resueltos (o no) por el modelo de jerarquía de PeLaw.Hierarchy. py/gen_lean.py genera lean/PeLaw/HierarchyCases.lean a partir de este archivo, data/manifest.json y data/parsed.",
+  "model": {
+    "lean_file": "lean/PeLaw/Hierarchy.lean",
+    "cases_file": "lean/PeLaw/HierarchyCases.lean",
+    "constitutional_basis": "Constitución Política del Perú de 1993, arts. 51, 118 inc. 8 y 200 incs. 4 y 5; Ley N.° 29158 (LOPE), art. 11",
+    "tiers": [
+      {"id": "constitucional", "level": 4, "label": "Constitución", "instruments": ["Constitución Política del Perú"]},
+      {"id": "rangoLey", "level": 3, "label": "Rango de ley", "instruments": ["leyes", "leyes orgánicas", "decretos legislativos", "decretos de urgencia", "tratados aprobados por el Congreso/Senado (art. 56)", "reglamentos del Congreso", "normas regionales de carácter general", "ordenanzas municipales"]},
+      {"id": "decretoSupremo", "level": 2, "label": "Decreto supremo", "instruments": ["decretos supremos", "reglamentos aprobados por decreto supremo"]},
+      {"id": "resolucionMinisterial", "level": 1, "label": "Resolución ministerial", "instruments": ["resoluciones ministeriales"]}
+    ],
+    "scope_rule": "Entre ámbitos territoriales distintos (nacional o una región) solo la Constitución desplaza a otra norma: la relación es de competencia, no de jerarquía (STC 00020-2005-PI/TC). Decidir si la materia es de competencia nacional o regional queda para la revisión jurídica humana.",
+    "criteria": [
+      {"id": "superior", "label": "Prevalece la norma de rango superior"},
+      {"id": "specialis", "label": "Prevalece la regla especial"},
+      {"id": "posterior", "label": "Prevalece la norma publicada después"}
+    ],
+    "theorems": [
+      "PeLaw.Hierarchy.exceeds_iff",
+      "PeLaw.Hierarchy.superior_dominates",
+      "PeLaw.Hierarchy.inferior_never_wins",
+      "PeLaw.Hierarchy.no_cross_scope_below_constitutional",
+      "PeLaw.Hierarchy.no_posterior_across_scope",
+      "PeLaw.Hierarchy.regional_ordinance_vs_national_ds",
+      "PeLaw.Hierarchy.newer_rm_never_defeats_older_ds",
+      "PeLaw.Hierarchy.bill_never_defeats",
+      "PeLaw.Hierarchy.bill_never_defeated",
+      "PeLaw.Hierarchy.defeats_irrefl",
+      "PeLaw.Hierarchy.defeats_asymm"
+    ]
+  },
+  "basis": {
+    "theorem": "PeLaw.HierarchyCases.con1993_rank_basis",
+    "doc": "Constitutional basis of the 4-tier constitutional, statutory and regulatory model, checked against the SPIJ text of the Constitution: Art. 51 (Constitution over law, law over lower norms), Art. 118 inc. 8 (regulations may not transgress the laws they regulate), Art. 200 inc. 4 (norms with rango de ley, including normas regionales de carácter general) and Art. 200 inc. 5 (reglamentos and decretos de carácter general are reviewed against the Constitution and the law), plus Ley N.° 29158 (LOPE) Art. 11 inc. 3 (decretos supremos regulate norms with rango de ley). Resoluciones ministeriales rank below decretos supremos as acts of a single minister; that last step is part of the model, not of these quotes.",
+    "live": [
+      {"norm": "CON-1993", "art": "51"},
+      {"norm": "CON-1993", "art": "118"},
+      {"norm": "CON-1993", "art": "200"},
+      {"norm": "LEY-29158", "art": "11"}
+    ],
+    "quotes": [
+      {"def": "con1993_art51_q", "norm": "CON-1993", "art": "51", "quote": "La Constitución prevalece sobre toda norma legal; la ley, sobre las normas de inferior jerarquía, y así sucesivamente."},
+      {"def": "con1993_art118_8_q", "norm": "CON-1993", "art": "118", "quote": "Ejercer la potestad de reglamentar las leyes sin transgredirlas ni desnaturalizarlas"},
+      {"def": "con1993_art200_4_q", "norm": "CON-1993", "art": "200", "quote": "normas que tienen rango de ley: leyes, decretos legislativos, decretos de urgencia, tratados, reglamentos del Congreso, normas regionales de carácter general y ordenanzas municipales"},
+      {"def": "con1993_art200_5_q", "norm": "CON-1993", "art": "200", "quote": "contra los reglamentos, normas administrativas y resoluciones y decretos de carácter general"},
+      {"def": "lope_art11_3_q", "norm": "LEY-29158", "art": "11", "quote": "Decretos Supremos.- Son normas de carácter general que reglamentan normas con rango de ley"}
+    ]
+  },
+  "provisions": [
+    {"id": "ley29733_art40", "norm": "LEY-29733", "art": "40", "unit": "40", "label": "Ley N.° 29733, art. 40", "tier": "rangoLey", "scope": "national", "published": "2011-07-03", "rank_reason": "Ley del Congreso: tiene rango de ley (Constitución, art. 200 inc. 4)."},
+    {"id": "ds016_art130_2", "norm": "DS-016-2024-JUS", "art": "130", "unit": "130.2", "label": "D.S. N.° 016-2024-JUS, art. 130.2", "tier": "decretoSupremo", "scope": "national", "published": "2024-11-30", "rank_reason": "Decreto supremo que aprueba el reglamento de la Ley N.° 29733: está por debajo de la ley que reglamenta (Constitución, arts. 51 y 118 inc. 8)."},
+    {"id": "ley32069_art89_2_piso", "norm": "LEY-32069", "art": "89", "unit": "89.2 piso", "label": "Ley N.° 32069, art. 89.2 (piso de una UIT)", "tier": "rangoLey", "scope": "national", "published": "2024-06-24", "rank_reason": "Ley del Congreso: tiene rango de ley (Constitución, art. 200 inc. 4)."},
+    {"id": "ley32069_art89_2_tope", "norm": "LEY-32069", "art": "89", "unit": "89.2 tope", "label": "Ley N.° 32069, art. 89.2 (tope del 10 %)", "tier": "rangoLey", "scope": "national", "published": "2024-06-24", "rank_reason": "Ley del Congreso: tiene rango de ley (Constitución, art. 200 inc. 4)."},
+    {"id": "ley32069_art89_3", "norm": "LEY-32069", "art": "89", "unit": "89.3", "label": "Ley N.° 32069, art. 89.3 (tope del 8 % para MYPE)", "tier": "rangoLey", "scope": "national", "published": "2024-06-24", "rank_reason": "Ley del Congreso: tiene rango de ley (Constitución, art. 200 inc. 4)."},
+    {"id": "pl00721_g1", "norm": "00721-2026-2031-CD", "art": "4.1", "unit": "4.1 i) Grande 1", "label": "PL 00721-2026-2031-CD, art. 4.1 i) Grande 1", "tier": null, "scope": "national", "published": null, "rank_reason": "Proyecto de ley en trámite: todavía no es norma vigente."},
+    {"id": "pl00721_g2", "norm": "00721-2026-2031-CD", "art": "4.1", "unit": "4.1 ii) Grande 2", "label": "PL 00721-2026-2031-CD, art. 4.1 ii) Grande 2", "tier": null, "scope": "national", "published": null, "rank_reason": "Proyecto de ley en trámite: todavía no es norma vigente."},
+    {"id": "pl00721_med", "norm": "00721-2026-2031-CD", "art": "4.1", "unit": "4.1 iii) Mediana", "label": "PL 00721-2026-2031-CD, art. 4.1 iii) Mediana", "tier": null, "scope": "national", "published": null, "rank_reason": "Proyecto de ley en trámite: todavía no es norma vigente."}
+  ],
+  "special_pairs": [
+    {"special": "ley32069_art89_3", "general": "ley32069_art89_2_tope", "reason": "El numeral 89.3 fija el tope de la multa para micro y pequeñas empresas: es la regla especial frente al tope general del 10 % del numeral 89.2. No modifica el piso de una UIT."}
+  ],
+  "cases": [
+    {
+      "id": "DR_016_2024_130_VS_29733_40",
+      "label": "Prevalece la ley sobre el reglamento",
+      "criterion": "superior",
+      "detail": "La Ley N.° 29733 (art. 40) permite multas coercitivas que no superen las diez UIT. El Reglamento aprobado por D.S. N.° 016-2024-JUS (art. 130.2) permite duplicarlas hasta cien UIT. La ley tiene rango superior al decreto supremo, y que el reglamento se haya publicado después (30/11/2024 frente a 03/07/2011) no cambia el resultado: el tope aplicable sigue siendo de 10 UIT.",
+      "rank_reason": "Una ley del Congreso prevalece sobre un decreto supremo reglamentario: la Constitución pone la ley por encima de las normas de inferior jerarquía (art. 51) y obliga a reglamentar las leyes sin transgredirlas (art. 118 inc. 8). La fecha posterior del reglamento no lo salva.",
+      "norms": ["LEY-29733", "DS-016-2024-JUS"],
+      "provisions": ["ley29733_art40", "ds016_art130_2"],
+      "web": {"route": "/", "surface": "ficha del buscador", "entry": "DR_016_2024_130_VS_29733_40"},
+      "theorem": "PeLaw.HierarchyCases.ds016_130_2_defeated_by_ley29733_40",
+      "theorems": [
+        "PeLaw.HierarchyCases.ley29733_art40_live",
+        "PeLaw.HierarchyCases.ds016_art130_live",
+        "PeLaw.HierarchyCases.ley29733_art40_quote",
+        "PeLaw.HierarchyCases.ds016_art130_quote",
+        "PeLaw.HierarchyCases.ds016_art130_2_exceeds",
+        "PeLaw.HierarchyCases.ds016_130_2_defeated_by_ley29733_40"
+      ],
+      "live": [
+        {"theorem": "PeLaw.HierarchyCases.ley29733_art40_live", "norm": "LEY-29733", "art": "40"},
+        {"theorem": "PeLaw.HierarchyCases.ds016_art130_live", "norm": "DS-016-2024-JUS", "art": "130"}
+      ],
+      "quotes": [
+        {"theorem": "PeLaw.HierarchyCases.ley29733_art40_quote", "doc": "Verbatim SPIJ text of Ley N.° 29733 Art. 40: the statutory cap on coercive fines is \"diez\" (10) UIT.", "provision": "ley29733_art40", "norm": "LEY-29733", "art": "40", "quote": "no supere las diez unidades impositivas tributarias (UIT)", "word": "diez", "value": 10},
+        {"theorem": "PeLaw.HierarchyCases.ds016_art130_quote", "doc": "Verbatim SPIJ text of D.S. N.° 016-2024-JUS Art. 130.2: successive doubling of coercive fines up to \"cien\" (100) UIT.", "provision": "ds016_art130_2", "norm": "DS-016-2024-JUS", "art": "130", "quote": "hasta el límite de cien (100) Unidades Impositivas Tributarias (UIT)", "word": "cien", "value": 100}
+      ],
+      "claims": [
+        {
+          "theorem": "PeLaw.HierarchyCases.ds016_art130_2_exceeds",
+          "doc": "The regulation's ceiling (cien = 100 UIT, Art. 130.2) authorizes fines above the statutory ceiling (diez = 10 UIT, Ley N.° 29733 Art. 40); both values are the numerals read from the verbatim quotes.",
+          "exceeds": ["PeLaw.HierarchyCases.ley29733_art40_quote", "PeLaw.HierarchyCases.ds016_art130_quote"]
+        },
+        {
+          "theorem": "PeLaw.HierarchyCases.ds016_130_2_defeated_by_ley29733_40",
+          "doc": "Ley N.° 29733 Art. 40 (rango de ley) displaces D.S. N.° 016-2024-JUS Art. 130.2 (decreto supremo) by higher rank, never the reverse, even though the regulation was published later (2024-11-30 vs 2011-07-03).",
+          "defeats": [["ley29733_art40", "ds016_art130_2", "superior"], ["ds016_art130_2", "ley29733_art40", null]],
+          "published_before": ["ley29733_art40", "ds016_art130_2"]
+        }
+      ]
+    },
+    {
+      "id": "LEY-32069:89",
+      "label": "Sin criterio de solución",
+      "criterion": null,
+      "detail": "El numeral 89.2 de la Ley N.° 32069 fija a la vez un tope del 10 % del contrato y un piso de una UIT. Ambos límites están en la misma ley, con el mismo rango, el mismo ámbito y la misma fecha, así que ni la jerarquía, ni la especialidad, ni la fecha permiten elegir uno. El numeral 89.3 reemplaza el tope del 10 % por uno del 8 % para micro y pequeñas empresas por ser la regla especial, pero ese tope también choca con el piso de una UIT. Para contratos de más de 8 y menos de 10 UIT (12.5 UIT en MYPE) ninguna multa cumple ambas reglas.",
+      "rank_reason": "Los tres límites están en el mismo artículo de la misma ley: rango de ley, ámbito nacional y publicación del 24/06/2024. La regla especial del 89.3 solo reemplaza el tope del 10 %, no el piso de una UIT.",
+      "norms": ["LEY-32069"],
+      "provisions": ["ley32069_art89_2_piso", "ley32069_art89_2_tope", "ley32069_art89_3"],
+      "web": {"route": "/", "surface": "Caso 01", "entry": "DR_32069_89_UNSAT"},
+      "theorem": "PeLaw.HierarchyCases.ley32069_art89_2_unresolved",
+      "theorems": [
+        "PeLaw.HierarchyCases.ley32069_art89_live",
+        "PeLaw.HierarchyCases.ley32069_art89_2_piso_quote",
+        "PeLaw.HierarchyCases.ley32069_art89_2_tope_quote",
+        "PeLaw.HierarchyCases.ley32069_art89_3_quote",
+        "PeLaw.HierarchyCases.ley32069_art89_2_unresolved",
+        "PeLaw.HierarchyCases.ley32069_art89_3_mype_unresolved"
+      ],
+      "live": [
+        {"theorem": "PeLaw.HierarchyCases.ley32069_art89_live", "norm": "LEY-32069", "art": "89"}
+      ],
+      "quotes": [
+        {"theorem": "PeLaw.HierarchyCases.ley32069_art89_2_piso_quote", "doc": "Verbatim SPIJ text of Ley N.° 32069 Art. 89.2: the 1 UIT floor.", "provision": "ley32069_art89_2_piso", "norm": "LEY-32069", "art": "89", "quote": "En ningún caso puede ser inferior a una UIT"},
+        {"theorem": "PeLaw.HierarchyCases.ley32069_art89_2_tope_quote", "doc": "Verbatim SPIJ text of Ley N.° 32069 Art. 89.2: the general 10 % cap.", "provision": "ley32069_art89_2_tope", "norm": "LEY-32069", "art": "89", "quote": "ni mayor del 10 % del monto de la oferta económica o del contrato"},
+        {"theorem": "PeLaw.HierarchyCases.ley32069_art89_3_quote", "doc": "Verbatim SPIJ text of Ley N.° 32069 Art. 89.3: the 8 % cap for micro and small enterprises (MYPE).", "provision": "ley32069_art89_3", "norm": "LEY-32069", "art": "89", "quote": "la multa no puede ser mayor al 8 % de la oferta económica o del contrato"}
+      ],
+      "claims": [
+        {
+          "theorem": "PeLaw.HierarchyCases.ley32069_art89_2_unresolved",
+          "doc": "The 1 UIT floor and the 10 % cap of Ley N.° 32069 Art. 89.2 share norm, rank, scope and publication date, so no criterion displaces either one; for contracts above 8 and below 10 UIT they cannot both hold (PeLaw.Logic.ley32069_art89_2_unsat_range).",
+          "tiers": [["ley32069_art89_2_piso", "rangoLey"]],
+          "published": [["ley32069_art89_2_piso", "2024-06-24"]],
+          "same": [["ley32069_art89_2_piso", "ley32069_art89_2_tope"]],
+          "defeats": [["ley32069_art89_2_piso", "ley32069_art89_2_tope", null], ["ley32069_art89_2_tope", "ley32069_art89_2_piso", null]],
+          "logic": ["PeLaw.Logic.ley32069_art89_2_unsat_range"]
+        },
+        {
+          "theorem": "PeLaw.HierarchyCases.ley32069_art89_3_mype_unresolved",
+          "doc": "Art. 89.3 displaces the 10 % cap of Art. 89.2 as the registered special rule for MYPE, yet no criterion resolves its clash with the 1 UIT floor of Art. 89.2; for MYPE contracts above 8 and below 12.5 UIT they cannot both hold (PeLaw.Logic.ley32069_art89_3_mype_unsat_range).",
+          "same": [["ley32069_art89_3", "ley32069_art89_2_piso"]],
+          "defeats": [["ley32069_art89_3", "ley32069_art89_2_tope", "specialis"], ["ley32069_art89_2_tope", "ley32069_art89_3", null], ["ley32069_art89_3", "ley32069_art89_2_piso", null], ["ley32069_art89_2_piso", "ley32069_art89_3", null]],
+          "logic": ["PeLaw.Logic.ley32069_art89_3_mype_unsat_range"]
+        }
+      ]
+    },
+    {
+      "id": "PL_00721_2",
+      "label": "Sin criterio de solución",
+      "criterion": null,
+      "detail": "El Proyecto de Ley 00721-2026-2031-CD todavía no es ley, así que no desplaza ninguna norma vigente. Dentro del propio proyecto, los tramos del art. 4.1 se superponen en 40 mil y 100 mil conexiones y dejan sin categoría a las empresas con más de 1 millón. Como todos los tramos están en el mismo numeral, no hay jerarquía, especialidad ni fecha que indique qué tope aplicar.",
+      "rank_reason": "Proyecto de ley en trámite: no tiene rango normativo ni fecha de publicación, y sus tramos no se desplazan entre sí.",
+      "norms": ["00721-2026-2031-CD"],
+      "provisions": ["pl00721_g1", "pl00721_g2", "pl00721_med"],
+      "web": {"route": "/congreso", "surface": "ficha del proyecto", "entry": "PL_00721_2"},
+      "theorem": "PeLaw.HierarchyCases.pl00721_tramos_unresolved",
+      "theorems": [
+        "PeLaw.HierarchyCases.pl00721_tramos_unresolved"
+      ],
+      "live": [],
+      "quotes": [],
+      "claims": [
+        {
+          "theorem": "PeLaw.HierarchyCases.pl00721_tramos_unresolved",
+          "doc": "Bill 00721-2026-2031-CD is not law (no tier, no publication date), so its overlapping Art. 4.1 brackets (Grande 1 / Grande 2 at 100,000 connections, Grande 2 / Mediana at 40,000) displace neither each other nor anything else, and the gap above 1,000,000 connections stays open (PeLaw.Logic.pl00721_tima_overlap_40k, pl00721_tima_overlap_100k, pl00721_tima_gap_above_1m).",
+          "tiers": [["pl00721_g1", null], ["pl00721_g2", null], ["pl00721_med", null]],
+          "published": [["pl00721_g1", null], ["pl00721_g2", null], ["pl00721_med", null]],
+          "defeats": [["pl00721_g2", "pl00721_med", null], ["pl00721_med", "pl00721_g2", null], ["pl00721_g1", "pl00721_g2", null], ["pl00721_g2", "pl00721_g1", null]],
+          "logic": ["PeLaw.Logic.pl00721_tima_overlap_40k", "PeLaw.Logic.pl00721_tima_overlap_100k", "PeLaw.Logic.pl00721_tima_gap_above_1m"]
+        }
+      ]
+    }
+  ]
+}

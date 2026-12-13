@@ -1,0 +1,136 @@
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ArticleStatus {
+    InForce,
+    Repealed,
+    Missing,
+    Unverifiable,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SnapshotMeta {
+    pub snapshot_date: String,
+    pub source: String,
+    pub laws_count: usize,
+    pub articles_count: usize,
+    pub verbatim_articles_count: usize,
+    pub congreso_findings_count: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct NormSummary {
+    pub id: String,
+    pub title: String,
+    pub short_name: String,
+    pub spij_id: String,
+    pub spij_url: String,
+    pub status: String,
+    pub replaced_by: Option<String>,
+    pub max_num: i64,
+    pub index_complete: bool,
+    pub aliases: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RefCheckResult {
+    pub status: ArticleStatus,
+    pub reason: String,
+    pub law_id: String,
+    pub law_title: String,
+    pub law_status: String,
+    pub replaced_by: Option<String>,
+    pub article: String,
+    pub spij_id: String,
+    pub spij_url: String,
+    pub max_num: i64,
+    pub index_complete: bool,
+    pub heading: Option<String>,
+    pub text: Option<String>,
+    pub explanation: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SearchHit {
+    pub law_id: String,
+    pub law_title: String,
+    pub art_num: String,
+    pub status: String,
+    pub heading: String,
+    pub snippet: String,
+    pub spij_url: String,
+    pub rank: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CitationIssue {
+    pub level: String,
+    pub kind: String,
+    pub title: String,
+    pub quote: String,
+    pub law_id: Option<String>,
+    pub article: Option<String>,
+    pub explanation: String,
+    pub suggestion: Option<String>,
+    pub spij_url: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VerifiedCitation {
+    pub law_id: String,
+    pub article: String,
+    pub status: ArticleStatus,
+    pub quote: String,
+    pub spij_url: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VerifyReport {
+    pub snapshot: String,
+    pub critical_count: usize,
+    pub warning_count: usize,
+    pub live_citations_count: usize,
+    pub unverifiable_count: usize,
+    pub issues: Vec<CitationIssue>,
+    pub verified_citations: Vec<VerifiedCitation>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CongressFindingRecord {
+    pub id: String,
+    pub pls: Vec<String>,
+    pub category: String,
+    pub severity: String,
+    pub title: String,
+    pub law_id: Option<String>,
+    pub law_art: Option<String>,
+    pub law_quote: Option<String>,
+    pub explanation: String,
+    pub impact: String,
+    pub issue_no: Option<i64>,
+    pub issue_state: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CongressBillRecord {
+    pub id: String,
+    pub camara: String,
+    pub estado: String,
+    pub grupo: String,
+    pub autor: String,
+    pub stage: String,
+    pub fecha: String,
+    pub portal: String,
+    pub pdf: String,
+    pub titulo: String,
+    pub findings_count: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CongressQueryResult {
+    pub total_findings: usize,
+    pub total_bills: usize,
+    pub findings: Vec<CongressFindingRecord>,
+    pub bills: Vec<CongressBillRecord>,
+}

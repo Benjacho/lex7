@@ -1,0 +1,153 @@
+use std::env;
+use std::io::{self, BufRead, Read, Write};
+use std::path::PathBuf;
+
+use anyhow::{Result, bail};
+use lex7_core::{LexStore, mcp};
+use serde_json::Value;
+
+fn main() -> Result<()> {
+    let args: Vec<String> = env::args().skip(1).collect();
+    let Some(cmd) = args.first().map(|s| s.as_str()) else {
+        print_usage();
+        return Ok(());
+    };
+
+    match cmd {
+        "ingest" => cmd_ingest(&args[1..]),
+        "serve" => cmd_serve(&args[1..]),
+        "ref" => cmd_ref(&args[1..]),
+        "verify" => cmd_verify(&args[1..]),
+        "congreso" => cmd_congreso(&args[1..]),
+        "-h" | "--help" | "help" => {
+            print_usage();
+            Ok(())
+        }
+        other => bail!("unknown subcommand '{other}'. Run `lex7-mcp --help`."),
+    }
+}
+
+fn print_usage() {
+    eprintln!(
+        "lex7-mcp {} — Context7 for Peruvian Law (powered by leyes-pe)\n\n\
+         USAGE:\n\
+           lex7-mcp ingest   --snapshot <DIR> --out <DB> [--articles <JSONL>]\n\
+           lex7-mcp serve    --db <DB>\n\
+           lex7-mcp ref      --db <DB> <LAW> <ARTICLE>\n\
+           lex7-mcp verify   --db <DB> <FILE|->\n\
+           lex7-mcp congreso --db <DB> [--pl <ID>] [--law <LAW>] [--query <Q>]",
+        env!("CARGO_PKG_VERSION")
+    );
+}
+
+fn flag_value(args: &[String], name: &str) -> Option<String> {
+    args.windows(2)
+        .find(|w| w[0] == name)
+        .map(|w| w[1].clone())
+}
+
+fn positional_args(args: &[String], flags_with_val: &[&str]) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < args.len() {
+        if flags_with_val.contains(&args[i].as_str()) {
+            i += 2;
+        } else if args[i].starts_with("--") {
+            i += 1;
+        } else {
+            out.push(args[i].clone());
+            i += 1;
+        }
+    }
+    out
+}
+
+fn cmd_ingest(args: &[String]) -> Result<()> {
+    let snapshot = flag_value(args, "--snapshot")
+        .unwrap_or_else(|| "data/snapshots/leyes-pe-v0.3.0".to_string());
+    let out = flag_value(args, "--out").unwrap_or_else(|| "data/lex7.sqlite".to_string());
+    let articles = flag_value(args, "--articles").map(PathBuf::from);
+
+    let meta = LexStore::ingest(&snapshot, articles.as_deref(), &out)?;
+    println!("{}", serde_json::to_string_pretty(&meta)?);
+    Ok(())
+}
+
+fn cmd_serve(args: &[String]) -> Result<()> {
+    let db = flag_value(args, "--db").unwrap_or_else(|| "data/lex7.sqlite".to_string());
+    let store = LexStore::open(&db)?;
+
+    let stdin = io::stdin();
+    let mut stdout = io::stdout().lock();
+
+    for line in stdin.lock().lines() {
+        let line = line?;
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let req: Value = match serde_json::from_str(trimmed) {
+            Ok(v) => v,
+            Err(err) => {
+                let err_resp = serde_json::json!({
+                    "jsonrpc": "2.0",
+                    "id": null,
+                    "error": { "code": -32700, "message": format!("Parse error: {err}") }
+                });
+                writeln!(stdout, "{err_resp}")?;
+                stdout.flush()?;
+                continue;
+            }
+        };
+        if let Some(resp) = mcp::handle_request(&store, &req) {
+            writeln!(stdout, "{resp}")?;
+            stdout.flush()?;
+        }
+    }
+    Ok(())
+}
+
+fn cmd_ref(args: &[String]) -> Result<()> {
+    let db = flag_value(args, "--db").unwrap_or_else(|| "data/lex7.sqlite".to_string());
+    let pos = positional_args(args, &["--db"]);
+    if pos.len() < 2 {
+        bail!("usage: lex7-mcp ref --db <DB> <LAW> <ARTICLE>");
+    }
+    let store = LexStore::open(&db)?;
+    let res = store.get_article(&pos[0], &pos[1])?;
+    println!("{}", serde_json::to_string_pretty(&res)?);
+    Ok(())
+}
+
+fn cmd_verify(args: &[String]) -> Result<()> {
+    let db = flag_value(args, "--db").unwrap_or_else(|| "data/lex7.sqlite".to_string());
+    let pos = positional_args(args, &["--db"]);
+    let target = pos
+        .first()
+        .map(|s| s.as_str())
+        .unwrap_or("-");
+
+    let text = if target == "-" {
+        let mut buf = String::new();
+        io::stdin().read_to_string(&mut buf)?;
+        buf
+    } else {
+        std::fs::read_to_string(target)?
+    };
+
+    let store = LexStore::open(&db)?;
+    let report = store.verify_citations(&text)?;
+    println!("{}", serde_json::to_string_pretty(&report)?);
+    Ok(())
+}
+
+fn cmd_congreso(args: &[String]) -> Result<()> {
+    let db = flag_value(args, "--db").unwrap_or_else(|| "data/lex7.sqlite".to_string());
+    let pl = flag_value(args, "--pl");
+    let law = flag_value(args, "--law");
+    let query = flag_value(args, "--query");
+    let store = LexStore::open(&db)?;
+    let res = store.query_congreso(query.as_deref(), pl.as_deref(), law.as_deref(), 20)?;
+    println!("{}", serde_json::to_string_pretty(&res)?);
+    Ok(())
+}
