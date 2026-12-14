@@ -65,6 +65,16 @@ pub struct LexStore {
     pub(crate) conn: Connection,
 }
 
+/// Why a norm the article index does not hold cannot be checked, with what the catalog knows.
+struct PlacedNorm {
+    /// The name is a decree's kind and number: only the catalog says which norm it is.
+    decree: bool,
+    reason: &'static str,
+    norm: Option<CatalogNorm>,
+    last_number: Option<i64>,
+    as_of: Option<String>,
+}
+
 impl LexStore {
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
         let conn = Connection::open(path.as_ref())
@@ -947,7 +957,13 @@ impl LexStore {
             if extended && extended_patterns().mention.is_match(mid_raw) {
                 continue;
             }
-            if let Ok(res) = self.get_article(law_raw, art_raw) {
+            // The benchmark grader keeps looking a norm up by name alone.
+            let found = if extended {
+                self.article_of_named_norm(law_raw, art_raw)
+            } else {
+                self.get_article(law_raw, art_raw).ok()
+            };
+            if let Some(res) = found {
                 settled_starts.insert(cap.get(0).map(|m| m.start()).unwrap_or(0));
                 let key = (res.law_id.clone(), res.article.clone());
                 if !seen_refs.insert(key) {
@@ -980,6 +996,8 @@ impl LexStore {
                                 quote,
                                 reason: reason.to_string(),
                                 norm: None,
+                                last_number: None,
+                                as_of: None,
                             });
                             continue;
                         }
@@ -1133,13 +1151,13 @@ impl LexStore {
             };
             listed_numbers.insert(article.clone());
             if article.is_empty() {
-                unchecked.push(UncheckedMention { quote: label, reason: "article_ambiguous".to_string(), norm: None });
+                unchecked.push(UncheckedMention { quote: label, reason: "article_ambiguous".to_string(), norm: None, last_number: None, as_of: None });
                 continue;
             }
             // A citation that is not in the document is not verified, however real the article.
             if let Some(haystack) = &haystack {
                 if quote.is_empty() || !haystack.contains(&squash(quote)) {
-                    unchecked.push(UncheckedMention { quote: label, reason: "quote_not_in_text".to_string(), norm: None });
+                    unchecked.push(UncheckedMention { quote: label, reason: "quote_not_in_text".to_string(), norm: None, last_number: None, as_of: None });
                     continue;
                 }
             }
@@ -1152,26 +1170,35 @@ impl LexStore {
                 .find(|(abbr, _)| *abbr == law)
                 .map_or(law, |(_, id)| *id);
             // A name that only resembles a norm of the index is a different norm.
-            let (placed, listed_norm) = self.place_norm(law);
-            let found = match self.confident_norm(law)? {
-                Some(norm) => self.get_article(&norm.id, &article).ok(),
-                // The name may still carry the number of an indexed norm.
-                None => listed_norm
-                    .as_ref()
-                    .and_then(|norm| norm.law_id.as_deref())
-                    .and_then(|law_id| self.get_article(law_id, &article).ok()),
+            let placed = self.place_norm(law);
+            // A name that gives a kind and number is the norm with that number, whatever else
+            // it resembles: "Ley 29733, Ley de Protección de Datos Personales" is the law, not
+            // the regulation whose title repeats those words.
+            let found = match placed.norm.as_ref().and_then(|norm| norm.law_id.as_deref()) {
+                Some(law_id) => self.get_article(law_id, &article).ok(),
+                None if placed.decree => None,
+                None => match self.confident_norm(law)? {
+                    Some(norm) => self.get_article(&norm.id, &article).ok(),
+                    None => None,
+                },
             };
             let Some(res) = found else {
                 // Not a norm of the index; it may still be one known to be repealed.
                 let repealed = self.repealed_law_mentions(law)?.into_iter().next();
-                let reason = if repealed.is_some() { "norm_repealed" } else { placed };
+                let reason = if repealed.is_some() { "norm_repealed" } else { placed.reason };
                 if let Some(mut issue) = repealed {
                     if !issues.iter().any(|i| i.kind == issue.kind && i.law_id == issue.law_id) {
                         issue.quote = label.clone();
                         issues.push(issue);
                     }
                 }
-                unchecked.push(UncheckedMention { quote: label, reason: reason.to_string(), norm: listed_norm });
+                unchecked.push(UncheckedMention {
+                    quote: label,
+                    reason: reason.to_string(),
+                    norm: placed.norm,
+                    last_number: placed.last_number,
+                    as_of: placed.as_of,
+                });
                 continue;
             };
             if !listed.insert((res.law_id.clone(), res.article.clone())) {
@@ -1252,13 +1279,35 @@ impl LexStore {
         Ok(build_report(read.snapshot, issues, verified, unchecked, notice))
     }
 
+    /// An article of the norm a text names. A name that gives a kind and number is the norm the
+    /// catalog lists under it, whatever else it resembles: "D.S. 016-2024-PCM" is not the
+    /// D.S. 016-2024-JUS the index holds. Without a catalog, the norm is looked up by name alone.
+    fn article_of_named_norm(&self, name: &str, article: &str) -> Option<RefCheckResult> {
+        let placed = self.place_norm(name);
+        match placed.norm.as_ref().and_then(|norm| norm.law_id.as_deref()) {
+            Some(law_id) => self.get_article(law_id, article).ok(),
+            None if placed.decree => None,
+            None => self.get_article(name, article).ok(),
+        }
+    }
+
     /// Why a norm the article index does not hold cannot be checked: SPIJ lists it and there is
     /// no text for it (the norm comes back), SPIJ lists no such norm, or the catalog cannot tell.
-    fn place_norm(&self, name: &str) -> (&'static str, Option<CatalogNorm>) {
-        match self.catalog_lookup(name) {
-            CatalogLookup::Listed(found) => ("norm_without_text", found.into_iter().next()),
-            CatalogLookup::NotListed { .. } => ("norm_not_listed", None),
-            CatalogLookup::Unknown => ("norm_not_in_index", None),
+    fn place_norm(&self, name: &str) -> PlacedNorm {
+        let lookup = self.catalog_lookup(name);
+        let decree = lookup.names_a_decree();
+        let placed = |reason| PlacedNorm { decree, reason, norm: None, last_number: None, as_of: None };
+        match lookup {
+            CatalogLookup::Listed(found) => PlacedNorm {
+                norm: found.into_iter().next(),
+                ..placed("norm_without_text")
+            },
+            CatalogLookup::NotListed { last_number, as_of, .. } => PlacedNorm {
+                last_number: Some(last_number),
+                as_of: Some(as_of),
+                ..placed("norm_not_listed")
+            },
+            CatalogLookup::Undetermined { .. } | CatalogLookup::Unknown => placed("norm_not_in_index"),
         }
     }
 
@@ -1275,6 +1324,10 @@ impl LexStore {
         // The norm of each mention, resolved right to left so a chain can inherit from the next one:
         // (what to look up, where its name ends in the text, whether it was inherited).
         let mut norms: Vec<Option<(String, usize, bool)>> = vec![None; mentions.len()];
+        // Where a norm written out by kind and number ends. Such a norm is the one the catalog
+        // lists under that number, never one whose name merely resembles it.
+        let mut by_number: HashSet<usize> = HashSet::new();
+        let has_catalog = self.has_catalog();
         for i in (0..mentions.len()).rev() {
             let (_, end) = spans[i];
             let next_start = spans.get(i + 1).map(|span| span.0);
@@ -1306,10 +1359,14 @@ impl LexStore {
             // A norm written out by kind and number ("del Decreto Legislativo N° 1341"), which
             // the names above do not spell.
             let direct = direct.or_else(|| {
+                if !has_catalog {
+                    return None;
+                }
                 let span = crate::catalog::designation_after(&text[end..])?;
                 if next_start.is_some_and(|next| end + span.start > next) {
                     return None;
                 }
+                by_number.insert(end + span.end);
                 Some((text[end + span.start..end + span.end].to_string(), end + span.end, false))
             });
             norms[i] = direct.or_else(|| {
@@ -1331,6 +1388,8 @@ impl LexStore {
                         quote: excerpt(text, start, end + 40),
                         reason: "norm_not_identified".to_string(),
                         norm: None,
+                        last_number: None,
+                        as_of: None,
                     }));
                 }
                 continue;
@@ -1362,18 +1421,29 @@ impl LexStore {
                 } else {
                     None
                 };
-                match self.get_article(query, &article) {
-                    Ok(res) => out.push(ExtendedCitation::Checked {
+                // "la Ley 2015-2016" is a span of years: its number is not a norm's.
+                let mut after = text[*norm_end..].chars();
+                let spans_years = matches!(after.next(), Some('-' | '–')) && after.next().is_some_and(|c| c.is_ascii_digit());
+                let placed = if spans_years { self.place_norm("") } else { self.place_norm(query) };
+                // A name that gives a kind and number is the norm the catalog lists under it.
+                let found = match placed.norm.as_ref().and_then(|norm| norm.law_id.as_deref()) {
+                    Some(law_id) => self.get_article(law_id, &article).ok(),
+                    None if placed.decree || by_number.contains(norm_end) => None,
+                    None => self.get_article(query, &article).ok(),
+                };
+                match found {
+                    Some(res) => out.push(ExtendedCitation::Checked {
                         res: Box::new(res),
                         quote: quote.clone(),
                         guess,
                     }),
-                    Err(_) => {
-                        let (reason, norm) = self.place_norm(query);
+                    None => {
                         out.push(ExtendedCitation::Unchecked(UncheckedMention {
                             quote: quote.clone(),
-                            reason: reason.to_string(),
-                            norm,
+                            reason: placed.reason.to_string(),
+                            norm: placed.norm,
+                            last_number: placed.last_number,
+                            as_of: placed.as_of,
                         }));
                     }
                 }

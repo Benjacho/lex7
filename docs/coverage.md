@@ -23,9 +23,11 @@ where it is and blocks nothing else.
 | 2 | level 1, plus its articles, read automatically | reserved |
 | 3 | articles checked by leyes-pe | leyes-pe release |
 
-SPIJ keeps two sets and a norm is in exactly one: `vigente` and `historico`, where it files norms
-it treats as no longer in force. `historico` is a strong hint that a norm was repealed. `vigente`
-is not proof that a norm is in force: repealed norms are found there too.
+SPIJ keeps two sets: `vigente` and `historico`, where it files norms it treats as no longer in
+force. It files many norms in both (17,295 of the 72,841 kind-and-number pairs of the catalog),
+so lex7 reports a norm as `historico` only when it is in no other set (1,902 pairs). That is a
+strong hint that the norm was repealed. `vigente` is not proof that a norm is in force: repealed
+norms are found there too.
 
 ## Building the catalog
 
@@ -34,8 +36,10 @@ scripts/spij-catalog.py fetch --pages pages/          # walks the SPIJ search; r
 scripts/spij-catalog.py build --pages pages/ --out data/catalog/
 ```
 
-`build` refuses to write unless every kind has exactly as many norms as SPIJ declared for it, so
-the catalog is complete for the kinds it names. It writes:
+`build` refuses to write unless every kind was walked in both of SPIJ's sets and has exactly as
+many norms as SPIJ declared for it, so the catalog is complete for the kinds it names. The index
+only trusts a kind the manifest records for both sets. The catalog is dated by its oldest page.
+It writes:
 
 - `spij-catalog.jsonl`: one norm per line, sorted, so the same pages always give the same bytes.
   Not in git.
@@ -68,7 +72,10 @@ answers `norm_not_in_index` in every other case. All of these must hold:
 - **No norm can have taken the number since the catalog was fetched.** For leyes and decretos
   legislativos, the number must be more than 1,000 past the last one listed. For a yearly
   numbering, the year must have ended at least 60 days before the catalog was fetched, and the
-  number must be past the last one by a tenth of it, or by 3 if that is more.
+  number must be past the last one by a fifth of it, or by 5 if that is more.
+- **A yearly numbering must show where it ends.** SPIJ's listing of a year often stops early (a
+  sector renamed mid-year, a year loaded in part), so the numbering must hold at least 10 norms
+  and its latest one must have been published in November or later.
 
 The answer carries the evidence: `last_number`, the last number listed in that numbering, and
 `as_of`, the day the catalog was fetched.
@@ -81,9 +88,31 @@ The answer carries the evidence: `last_number`, the last number listed in that n
 | Decreto Supremo 450-2019-JUS | `norm_not_listed`, last number 21 | JUS issued 21 that year |
 | Decreto Supremo 999-2026-EF | `norm_not_in_index` | 2026 had not ended |
 | Decreto Supremo 300-1985-AG | `norm_not_in_index` | SPIJ's listing for that year has holes |
+| Decreto Supremo 012-2021-MIDIS | `norm_not_in_index` | SPIJ's listing of that year stops in May |
+
+`get_article` answers these cases as `unverifiable` with the reason, never as an error, and
+`resolve_norm` reports `catalog.status: undetermined`.
 
 A number is looked up by its place in its numbering, so "D.S. 055-1999-EF" finds the norm SPIJ
 lists as "055-99-EF".
+
+## Which norm a name designates
+
+With a catalog, a name that gives a kind and number is the norm listed under that number,
+whatever else its words resemble:
+
+- "Ley 29733, Ley de Protección de Datos Personales" is the law, not the regulation whose title
+  repeats those words. The title may come first when it is a law's or a code's ("Código Procesal
+  Constitucional de 2004, Ley 28237").
+- "D.S. 016-2024-PCM" is not the D.S. 016-2024-JUS the index holds. A decree goes by no other
+  name than its number, so one the index does not hold is never matched by resemblance.
+- A law's number is also how people cite the text that consolidates it ("Ley 27444" for its
+  TUO), so a law the index does not hold is still looked up by name.
+- A name that carries a number anywhere else names something else, and the catalog says nothing
+  about it: "Reglamento de la Ley 29783", "Decreto Supremo que reglamenta la Ley 29783", "Ley
+  que modifica la Ley 29733".
+
+An index without a catalog looks every norm up by name, as before.
 
 The catalog is a picture of one day. It has to be fetched again regularly: a norm newer than the
 catalog is `norm_not_in_index` until then, never `norm_not_listed`.
@@ -112,11 +141,11 @@ Baseline on 2026-12-14, index built from leyes-pe `1b22809`:
 | --- | --- |
 | Norms cataloged | 91,139 (91,112 from SPIJ, 27 indexed norms of kinds the catalog does not walk) |
 | Norms with text | 85 |
-| Norms the indexed articles name | 376 |
+| Norms the indexed articles name | 374 |
 | of those, with text | 36 |
-| of those, listed without text | 339 |
+| of those, listed without text | 338 |
 | of those, not listed | 0 |
-| of those, the catalog cannot place | 1 |
+| of those, the catalog cannot place | 0 |
 
 Every norm the indexed articles name is a real one, so "not listed" must stay at 0 here: any
 other value is a false alarm of the rule above.

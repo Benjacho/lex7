@@ -136,6 +136,12 @@ pub struct UncheckedMention {
     /// The norm as SPIJ lists it, when the index knows it exists but holds no text for it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub norm: Option<CatalogNorm>,
+    /// For `norm_not_listed`: the last number SPIJ lists in that numbering.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_number: Option<i64>,
+    /// For `norm_not_listed`: the day the catalog was fetched.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub as_of: Option<String>,
 }
 
 /// A norm as SPIJ lists it, whether or not the index holds its articles.
