@@ -1,9 +1,8 @@
-import { Head } from '@inertiajs/react';
-import { ExternalLink, Search } from 'lucide-react';
-import { useState } from 'react';
+import { Head, Link, usePage } from '@inertiajs/react';
+import { ArrowRight, ShieldCheck } from 'lucide-react';
 import { McpConnectTabs } from '../components/McpConnectTabs';
 import { SiteLayout } from '../layouts/SiteLayout';
-import type { NormSummary, RefCheckResult, SearchHit, SnapshotMeta } from '../types/lex7';
+import type { AuthUser, NormSummary, SnapshotMeta } from '../types/lex7';
 
 interface McpPageProps {
     meta: SnapshotMeta;
@@ -11,56 +10,32 @@ interface McpPageProps {
     mcpUrl: string;
 }
 
-const TOOLS = [
-    {
-        name: 'Identificación de normas',
-        desc: 'Reconoce nombres usuales ("LPAG", "TUO del IGV", "Ley 32069") y señala si fueron reemplazados.',
-    },
-    {
-        name: 'Vigencia y texto oficial',
-        desc: 'Devuelve el texto literal del SPIJ, si el artículo está vigente o derogado y alertas normativas.',
-    },
-    {
-        name: 'Búsqueda en 10,963 artículos',
-        desc: 'Encuentra artículos relevantes por concepto o palabra clave en milisegundos.',
-    },
-    {
-        name: 'Auditoría de citas en escritos',
-        desc: 'Detecta artículos derogados, inexistentes y entidades reemplazadas (OSCE → OECE, CNM → JNJ).',
-    },
-    {
-        name: 'Congreso 2026–2031',
-        desc: 'Consulta proyectos de ley vigentes en trámite y sus conflictos constitucionales.',
-    },
-];
-
 export default function Mcp({ meta, sampleNorms, mcpUrl }: McpPageProps) {
-    const [query, setQuery] = useState('multas coercitivas');
-    const [hits, setHits] = useState<SearchHit[]>([]);
-    const [selected, setSelected] = useState<RefCheckResult | null>(null);
-    const [searching, setSearching] = useState(false);
+    const page = usePage<{ authUser?: AuthUser | null }>();
+    const authUser = page.props.authUser ?? null;
 
-    const runSearch = async (q: string) => {
-        if (!q.trim()) return;
-        setSearching(true);
-        try {
-            const res = await fetch(`/api/v1/search?q=${encodeURIComponent(q)}&limit=6`);
-            if (res.ok) {
-                setHits((await res.json()) as SearchHit[]);
-            }
-        } finally {
-            setSearching(false);
-        }
-    };
-
-    const openHit = async (lawId: string, artNum: string) => {
-        const res = await fetch(
-            `/api/v1/articles/${encodeURIComponent(lawId)}/${encodeURIComponent(artNum)}`,
-        );
-        if (res.ok) {
-            setSelected((await res.json()) as RefCheckResult);
-        }
-    };
+    const tools = [
+        {
+            name: 'Identificación de normas',
+            desc: 'Reconoce nombres usuales ("LPAG", "TUO del IGV", "Ley 32069") y señala si fueron reemplazados.',
+        },
+        {
+            name: 'Vigencia y texto oficial',
+            desc: 'Devuelve el texto literal del SPIJ, si el artículo está vigente o derogado y alertas normativas.',
+        },
+        {
+            name: `Búsqueda en ${meta.articles_count.toLocaleString('es-PE')} artículos`,
+            desc: 'Encuentra artículos relevantes por concepto o palabra clave en milisegundos.',
+        },
+        {
+            name: 'Auditoría de citas en escritos',
+            desc: 'Detecta artículos derogados, inexistentes y entidades reemplazadas (OSCE → OECE, CNM → JNJ).',
+        },
+        {
+            name: 'Congreso 2026–2031',
+            desc: 'Consulta proyectos de ley vigentes en trámite y sus conflictos constitucionales.',
+        },
+    ];
 
     return (
         <SiteLayout meta={meta}>
@@ -72,7 +47,7 @@ export default function Mcp({ meta, sampleNorms, mcpUrl }: McpPageProps) {
                         Conecta lex7 a tu IA
                     </h1>
                     <p className="mt-2 max-w-2xl text-sm text-[#5C5952]">
-                        Haz que Claude o tus sistemas consulten el texto oficial del SPIJ antes de
+                        Haz que Claude o ChatGPT consulten el texto oficial del SPIJ antes de
                         responder.
                     </p>
                 </div>
@@ -80,180 +55,95 @@ export default function Mcp({ meta, sampleNorms, mcpUrl }: McpPageProps) {
 
             <section className="py-12">
                 <div className="mx-auto max-w-[1280px] space-y-14 px-6 md:px-10">
-                    {/* Live Norm Search FIRST — useful for lawyers immediately */}
-                    <div className="rounded border border-[#E5E3DF] bg-white p-6 md:p-8">
-                        <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
-                            <div>
-                                <h2 className="font-serif text-3xl font-normal text-[#0F0E0D]">
-                                    Buscador de normas vigentes
-                                </h2>
-                                <p className="mt-1 text-xs text-[#5C5952]">
-                                    Consulta {meta.articles_count.toLocaleString('es-PE')} artículos
-                                    del SPIJ ({meta.laws_count} normas).
-                                </p>
-                            </div>
-                            <div className="flex flex-wrap gap-2">
-                                {[
-                                    'multas coercitivas',
-                                    'prescripción sancionadora',
-                                    'MYPE UIT',
-                                    'datos personales',
-                                ].map((q) => (
-                                    <button
-                                        key={q}
-                                        type="button"
-                                        onClick={() => {
-                                            setQuery(q);
-                                            void runSearch(q);
-                                        }}
-                                        className="rounded border border-[#E5E3DF] bg-[#FAFAF9] px-2.5 py-1 text-xs text-[#5C5952] hover:border-[#0F0E0D] hover:text-[#0F0E0D]"
-                                    >
-                                        {q}
-                                    </button>
-                                ))}
-                            </div>
-                        </div>
-
-                        <div className="mt-5 flex gap-2">
-                            <div className="relative flex-1">
-                                <Search
-                                    className="pointer-events-none absolute left-3.5 top-3 h-4 w-4 text-[#7A766D]"
-                                    strokeWidth={1.4}
-                                />
-                                <input
-                                    type="text"
-                                    value={query}
-                                    onChange={(e) => setQuery(e.target.value)}
-                                    onKeyDown={(e) => {
-                                        if (e.key === 'Enter') void runSearch(query);
-                                    }}
-                                    placeholder="Ej. prescripción, multa coercitiva, silencio administrativo..."
-                                    className="w-full rounded border border-[#E5E3DF] bg-[#FAFAF9] py-2.5 pl-10 pr-4 text-sm text-[#0F0E0D] focus:border-[#0F0E0D] focus:outline-none"
-                                />
-                            </div>
-                            <button
-                                type="button"
-                                onClick={() => void runSearch(query)}
-                                disabled={searching}
-                                className="rounded bg-[#0F0E0D] px-5 py-2.5 text-sm font-medium text-[#FAFAF9] hover:bg-[#2A2825] disabled:opacity-50"
-                            >
-                                {searching ? 'Buscando...' : 'Buscar'}
-                            </button>
-                        </div>
-
-                        {(hits.length > 0 || selected) && (
-                            <div className="mt-6 grid gap-6 lg:grid-cols-12">
-                                <div className="space-y-2.5 lg:col-span-6">
-                                    {hits.map((h) => (
-                                        <button
-                                            key={`${h.law_id}-${h.art_num}`}
-                                            type="button"
-                                            onClick={() => void openHit(h.law_id, h.art_num)}
-                                            className="block w-full rounded border border-[#E5E3DF] bg-[#FAFAF9] p-3.5 text-left transition-colors hover:border-[#0F0E0D]"
-                                        >
-                                            <div className="flex items-center justify-between font-mono text-[11px] text-[#7A766D]">
-                                                <span>
-                                                    {h.law_id} · Art. {h.art_num}
-                                                </span>
-                                                <span
-                                                    className={
-                                                        h.status === 'repealed'
-                                                            ? 'text-[#9B2C2C]'
-                                                            : 'text-[#1E5631]'
-                                                    }
-                                                >
-                                                    {h.status === 'repealed' ? 'derogado' : 'vigente'}
-                                                </span>
-                                            </div>
-                                            <div className="mt-1 text-xs font-medium text-[#0F0E0D]">
-                                                {h.law_title}
-                                            </div>
-                                            <p className="mt-1 line-clamp-2 text-xs text-[#5C5952]">
-                                                {h.snippet}
-                                            </p>
-                                        </button>
-                                    ))}
-                                </div>
-
-                                <div className="lg:col-span-6">
-                                    {selected ? (
-                                        <div className="rounded border border-[#0F0E0D] bg-[#FAFAF9] p-5">
-                                            <div className="flex items-start justify-between gap-3 border-b border-[#E5E3DF] pb-3">
-                                                <div>
-                                                    <div className="font-mono text-[11px] text-[#7A766D]">
-                                                        {selected.law_id} · Art. {selected.article}
-                                                    </div>
-                                                    <h3 className="mt-0.5 font-serif text-xl text-[#0F0E0D]">
-                                                        {selected.law_title}
-                                                    </h3>
-                                                </div>
-                                                {selected.spij_url && (
-                                                    <a
-                                                        href={selected.spij_url}
-                                                        target="_blank"
-                                                        rel="noreferrer"
-                                                        className="inline-flex items-center gap-1 font-mono text-[11px] underline"
-                                                    >
-                                                        SPIJ
-                                                        <ExternalLink className="h-3 w-3" strokeWidth={1.4} />
-                                                    </a>
-                                                )}
-                                            </div>
-
-                                            <pre className="mt-3 max-h-60 overflow-y-auto whitespace-pre-wrap font-sans text-xs leading-relaxed text-[#0F0E0D]">
-                                                {selected.text ?? selected.explanation}
-                                            </pre>
-
-                                            {selected.findings.length > 0 && (
-                                                <div className="mt-4 space-y-2 border-t border-[#E5E3DF] pt-3">
-                                                    <div className="text-[11px] font-medium text-[#2B3A67]">
-                                                        Conflictos normativos verificados
-                                                    </div>
-                                                    {selected.findings.map((f) => (
-                                                        <div
-                                                            key={f.id}
-                                                            className="rounded border border-[#D4DCEB] bg-[#EEF1F7] p-3 text-xs"
-                                                        >
-                                                            <div className="font-medium text-[#0F0E0D]">
-                                                                {f.title}
-                                                            </div>
-                                                            <p className="mt-1 text-[11px] text-[#464A55]">
-                                                                {f.summary}
-                                                            </p>
-                                                            {f.theorems.map((t) => (
-                                                                <a
-                                                                    key={t.name}
-                                                                    href={t.github_url ?? '#'}
-                                                                    target="_blank"
-                                                                    rel="noreferrer"
-                                                                    className="mt-1.5 inline-flex items-center gap-1 font-mono text-[10px] text-[#2B3A67] underline"
-                                                                >
-                                                                    Prueba formal (Lean 4)
-                                                                    <ExternalLink className="h-2.5 w-2.5" />
-                                                                </a>
-                                                            ))}
-                                                        </div>
-                                                    ))}
-                                                </div>
-                                            )}
-                                        </div>
-                                    ) : (
-                                        <div className="flex h-full min-h-[200px] items-center justify-center rounded border border-dashed border-[#D4D1CA] text-xs text-[#7A766D]">
-                                            Selecciona un artículo para ver su texto oficial.
-                                        </div>
-                                    )}
-                                </div>
-                            </div>
-                        )}
-                    </div>
-
-                    {/* Integration & Dev Docs */}
+                    {/* Connect & Capabilities */}
                     <div className="grid gap-8 lg:grid-cols-12">
                         <div className="lg:col-span-7">
-                            <h2 className="mb-4 font-serif text-2xl font-normal text-[#0F0E0D]">
-                                Conectar en Claude y ChatGPT
-                            </h2>
-                            <McpConnectTabs mcpUrl={mcpUrl} />
+                            {authUser ? (
+                                <>
+                                    <div className="mb-4 flex flex-wrap items-baseline justify-between gap-2">
+                                        <h2 className="font-serif text-2xl font-normal text-[#0F0E0D]">
+                                            Conectar en Claude y ChatGPT
+                                        </h2>
+                                        <Link
+                                            href="/dashboard"
+                                            className="inline-flex items-center gap-1 text-xs text-[#5C5952] underline underline-offset-2 transition-colors hover:text-[#0F0E0D]"
+                                        >
+                                            <span>Ir a tu panel</span>
+                                            <ArrowRight className="h-3.5 w-3.5" strokeWidth={1.5} />
+                                        </Link>
+                                    </div>
+                                    <McpConnectTabs mcpUrl={mcpUrl} />
+                                </>
+                            ) : (
+                                <div className="flex h-full flex-col justify-between rounded border border-[#E5E3DF] bg-white p-6 md:p-8">
+                                    <div>
+                                        <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#7A766E]">
+                                            Conectar en Claude y ChatGPT · 30 segundos
+                                        </p>
+                                        <h2 className="mt-2 font-serif text-3xl font-normal leading-tight text-[#0F0E0D]">
+                                            Inicia sesión para conectar tu IA
+                                        </h2>
+                                        <p className="mt-3 max-w-xl text-sm leading-relaxed text-[#5C5952]">
+                                            Entra con Google o tu correo corporativo para activar
+                                            tu espacio, conectar Claude o ChatGPT en un clic y ver
+                                            el historial de verificaciones de tu estudio.
+                                        </p>
+
+                                        <div className="mt-6 grid gap-3 sm:grid-cols-3">
+                                            <div className="rounded border border-[#E5E3DF] bg-[#FAFAF9] p-3.5">
+                                                <span className="font-mono text-[10px] text-[#7A766E]">
+                                                    01
+                                                </span>
+                                                <div className="mt-1 text-xs font-medium text-[#0F0E0D]">
+                                                    Inicia sesión
+                                                </div>
+                                                <p className="mt-1 text-[11px] leading-relaxed text-[#5C5952]">
+                                                    Crea tu cuenta gratis con Google o correo
+                                                    corporativo.
+                                                </p>
+                                            </div>
+                                            <div className="rounded border border-[#E5E3DF] bg-[#FAFAF9] p-3.5">
+                                                <span className="font-mono text-[10px] text-[#7A766E]">
+                                                    02
+                                                </span>
+                                                <div className="mt-1 text-xs font-medium text-[#0F0E0D]">
+                                                    Conecta en 1 clic
+                                                </div>
+                                                <p className="mt-1 text-[11px] leading-relaxed text-[#5C5952]">
+                                                    Autoriza lex7 directo en Claude o ChatGPT desde
+                                                    tu panel.
+                                                </p>
+                                            </div>
+                                            <div className="rounded border border-[#E5E3DF] bg-[#FAFAF9] p-3.5">
+                                                <span className="font-mono text-[10px] text-[#7A766E]">
+                                                    03
+                                                </span>
+                                                <div className="mt-1 text-xs font-medium text-[#0F0E0D]">
+                                                    Consulta con respaldo
+                                                </div>
+                                                <p className="mt-1 text-[11px] leading-relaxed text-[#5C5952]">
+                                                    Verifica vigencia, artículos y proyectos del
+                                                    Congreso al instante.
+                                                </p>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <div className="mt-7 flex flex-wrap items-center justify-between gap-4 border-t border-[#EFECE6] pt-6">
+                                        <Link
+                                            href="/login"
+                                            className="inline-flex items-center gap-2 rounded bg-[#0F0E0D] px-5 py-3 text-sm font-medium text-[#FAFAF9] transition-colors hover:bg-[#2A2825]"
+                                        >
+                                            <span>Iniciar sesión para conectar</span>
+                                            <ArrowRight className="h-4 w-4" strokeWidth={1.6} />
+                                        </Link>
+                                        <span className="inline-flex items-center gap-1.5 text-xs text-[#7A766E]">
+                                            <ShieldCheck className="h-3.5 w-3.5" strokeWidth={1.6} />
+                                            Claude (web y desktop) · ChatGPT
+                                        </span>
+                                    </div>
+                                </div>
+                            )}
                         </div>
 
                         <div className="rounded border border-[#E5E3DF] bg-white p-6 lg:col-span-5">
@@ -261,7 +151,7 @@ export default function Mcp({ meta, sampleNorms, mcpUrl }: McpPageProps) {
                                 Capacidades disponibles
                             </h3>
                             <div className="mt-4 divide-y divide-[#E5E3DF]">
-                                {TOOLS.map((t) => (
+                                {tools.map((t) => (
                                     <div key={t.name} className="py-3 first:pt-0 last:pb-0">
                                         <div className="text-xs font-medium text-[#0F0E0D]">
                                             {t.name}
