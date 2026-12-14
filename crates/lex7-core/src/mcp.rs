@@ -219,7 +219,7 @@ pub fn tool_definitions() -> Value {
         {
             "name": "verify_citations",
             "title": "Audit Peruvian Legal Citations",
-            "description": "Deterministically audit Peruvian statutory citations, repealed laws, and extinct public agencies (OSCE, CNM, CONASEV, PROMUDEH, etc.) inside any legal brief, draft, or LLM output.",
+            "description": "Deterministically audit Peruvian statutory citations, repealed laws, and extinct public agencies (OSCE, CNM, CONASEV, PROMUDEH, etc.) inside any legal brief, draft, or LLM output. Reads the forms rulings use (art. 431.1 del CPP, arts. 268 y 269 del NCPP). Zero counts do not mean a clean text: `mentions_count` is how many article mentions were found, `unchecked` lists the ones that could not be verified (norm not identified, ambiguous, or outside the index) and `notice` says so in words. Check `unchecked` items one by one with get_article. Case law is not covered.",
             "annotations": readonly,
             "inputSchema": {
                 "type": "object",

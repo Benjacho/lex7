@@ -107,6 +107,14 @@ pub struct VerifiedCitation {
     pub spij_url: String,
 }
 
+/// An article the text mentions that the verifier could not check.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UncheckedMention {
+    pub quote: String,
+    /// `norm_not_identified`, `norm_ambiguous` or `norm_not_in_index`.
+    pub reason: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct VerifyReport {
     pub snapshot: String,
@@ -114,8 +122,18 @@ pub struct VerifyReport {
     pub warning_count: usize,
     pub live_citations_count: usize,
     pub unverifiable_count: usize,
+    /// Article mentions found in the text: the ones checked plus the ones in `unchecked`.
+    #[serde(default)]
+    pub mentions_count: usize,
+    #[serde(default)]
+    pub unchecked_count: usize,
+    /// Set whenever zero counts must not be read as a clean text.
+    #[serde(default)]
+    pub notice: Option<String>,
     pub issues: Vec<CitationIssue>,
     pub verified_citations: Vec<VerifiedCitation>,
+    #[serde(default)]
+    pub unchecked: Vec<UncheckedMention>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

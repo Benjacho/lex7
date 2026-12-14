@@ -33,6 +33,31 @@ async fn the_api_verifies_peruvian_articles_and_catches_repealed_ones(app: Appli
 }
 
 #[laravel::test]
+async fn the_mcp_verifier_says_which_citations_it_could_not_check(app: Application) {
+    app.post("/api/mcp")
+        .json(json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {
+                "name": "verify_citations",
+                "arguments": { "text": "Conforme al art. 431.1 del CPP. El artículo 283 es claro." }
+            }
+        }))
+        .await
+        .assert_ok()
+        .assert_json_path("result.isError", false)
+        .assert_json_path_where("result.content.0.text", |text: String| {
+            let report: serde_json::Value = serde_json::from_str(&text).unwrap();
+            report["live_citations_count"] == 1
+                && report["verified_citations"][0]["law_id"] == "DL-957"
+                && report["unchecked_count"] == 1
+                && report["unchecked"][0]["reason"] == "norm_not_identified"
+                && report["notice"].is_string()
+        });
+}
+
+#[laravel::test]
 async fn the_hosted_mcp_endpoint_lists_and_calls_lex7_tools(app: Application) {
     app.post("/api/mcp")
         .json(json!({

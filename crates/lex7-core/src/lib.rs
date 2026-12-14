@@ -234,6 +234,113 @@ mod tests {
         let _ = std::fs::remove_file(db_path);
     }
 
+    fn cited(report: &crate::VerifyReport) -> Vec<(&str, &str)> {
+        let mut found: Vec<(&str, &str)> = report
+            .verified_citations
+            .iter()
+            .map(|c| (c.law_id.as_str(), c.article.as_str()))
+            .collect();
+        found.sort();
+        found
+    }
+
+    #[test]
+    fn reads_citations_the_way_rulings_write_them() {
+        let (store, db_path) = build_test_store("rulings");
+
+        // Numerals, court abbreviations, a missing "del", lists and chains that share one norm.
+        let report = store
+            .verify_citations(
+                "Conforme al art. 431.1 del CPP y al art. 429.2 CPP, la variación se rige por el artículo \
+                 255.2 concordante con el artículo 283 del Código Procesal Penal. Los artículos 268, 269 \
+                 y 270 del NCPP regulan la prisión preventiva. Véase el art. 2, inc. 24, lit. f, de la \
+                 Constitución, el art. 1969 CC y el art. 45-A del CP.",
+            )
+            .unwrap();
+        assert_eq!(
+            cited(&report),
+            vec![
+                ("CON-1993", "2"),
+                ("DL-295", "1969"),
+                ("DL-635", "45-A"),
+                ("DL-957", "255"),
+                ("DL-957", "268"),
+                ("DL-957", "269"),
+                ("DL-957", "270"),
+                ("DL-957", "283"),
+                ("DL-957", "429"),
+                ("DL-957", "431"),
+            ]
+        );
+        assert_eq!(report.critical_count, 0, "unexpected issues: {:?}", report.issues);
+        assert_eq!(report.unchecked_count, 0, "unchecked: {:?}", report.unchecked);
+        assert_eq!(report.notice, None);
+
+        // An article that does not exist is still caught when the code is abbreviated.
+        let report = store.verify_citations("Según el art. 9999 del CPP.").unwrap();
+        assert_eq!(report.critical_count, 1);
+        assert_eq!(report.issues[0].kind, "missing_article");
+        assert_eq!(report.issues[0].law_id.as_deref(), Some("DL-957"));
+
+        let _ = std::fs::remove_file(db_path);
+    }
+
+    #[test]
+    fn reports_what_it_could_not_check_instead_of_looking_clean() {
+        let (store, db_path) = build_test_store("unchecked");
+
+        // An article with no norm in sight is listed, not dropped.
+        let report = store
+            .verify_citations("El artículo 283 es claro, y el citado artículo se aplica al caso.")
+            .unwrap();
+        assert!(report.verified_citations.is_empty());
+        assert_eq!(report.mentions_count, 1);
+        assert_eq!(report.unchecked_count, 1);
+        assert_eq!(report.unchecked[0].reason, "norm_not_identified");
+        assert!(report.notice.is_some());
+
+        // So is an article of a norm the index does not hold.
+        let report = store.verify_citations("Según el art. 5 de la Ley 28677.").unwrap();
+        assert_eq!(report.critical_count, 0);
+        assert_eq!(report.unchecked[0].reason, "norm_not_in_index");
+        assert_eq!(report.unchecked[0].quote, "art. 5 de la Ley 28677");
+
+        // A text with no citations says so: all zeros must not read as "clean".
+        let report = store.verify_citations("Texto sin ninguna cita.").unwrap();
+        assert_eq!(report.mentions_count, 0);
+        assert!(report.notice.is_some());
+
+        // A norm borrowed from the next citation may confirm an article, never accuse it.
+        let report = store
+            .verify_citations("El artículo 283 y el artículo 2 de la Constitución son aplicables.")
+            .unwrap();
+        assert_eq!(cited(&report), vec![("CON-1993", "2")]);
+        assert_eq!(report.critical_count, 0, "unexpected issues: {:?}", report.issues);
+        assert_eq!(report.unchecked[0].reason, "norm_ambiguous");
+
+        let _ = std::fs::remove_file(db_path);
+    }
+
+    #[test]
+    fn the_benchmark_grader_keeps_its_preregistered_reading() {
+        let (store, db_path) = build_test_store("prereg");
+
+        // Explicit citations are graded as before...
+        let report = store
+            .verify_citations_prereg("Principio de legalidad (art. 248 del TUO de la LPAG).")
+            .unwrap();
+        assert_eq!(report.critical_count, 1);
+
+        // ...and the forms the product now reads stay invisible to the grader.
+        let report = store.verify_citations_prereg("Según el art. 9999 del CPP.").unwrap();
+        assert_eq!(report.critical_count, 0);
+        assert!(report.verified_citations.is_empty());
+        assert!(report.unchecked.is_empty());
+        assert_eq!(report.notice, None);
+
+        let _ = std::fs::remove_file(db_path);
+    }
+
     #[test]
     fn verifies_preliminary_title_citations_as_lawyers_write_them() {
         let (store, db_path) = build_test_store("tp");

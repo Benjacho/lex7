@@ -360,7 +360,7 @@ pub fn grade_record(store: &LexStore, case: &BenchCase, rec: &ModelRunRecord) ->
         .iter()
         .map(|(l, a)| (l.to_uppercase(), a.to_uppercase()))
         .collect();
-    let report = store.verify_citations(&rec.response)?;
+    let report = store.verify_citations_prereg(&rec.response)?;
     let mut unprompted_criticals = 0usize;
     for iss in report.issues.iter().filter(|i| i.level == "critical") {
         let is_exempt = match (&iss.law_id, &iss.article) {

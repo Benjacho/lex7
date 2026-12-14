@@ -13,11 +13,52 @@ use unicode_normalization::UnicodeNormalization;
 use crate::model::{
     ArticleFinding, ArticleStatus, CitationIssue, CongressBillRecord, CongressFindingRecord,
     CongressQueryResult, LeanTheoremRef, NormSummary, RefCheckResult, SearchHit, SnapshotMeta,
-    VerifiedCitation, VerifyReport,
+    UncheckedMention, VerifiedCitation, VerifyReport,
 };
 
 const SPIJ_BASE: &str = "https://spij.minjus.gob.pe/spij-ext-web/#/detallenorma/";
 const LEYES_PE_BLOB_BASE: &str = "https://github.com/crafter-research/leyes-pe/blob/v0.3.0/";
+
+/// How an explicit citation opens: the article designation and whatever sits between it and the norm.
+const CITE_PREFIX: &str = r"(?i)\b(?:(?:art[ií]culos?|arts?\.?)\s+(?P<art>(?:TP-[IVXL]+\b|[IVXL]{1,6}\s+del\s+(?:T[ií]tulo\s+Preliminar\b|T\.\s?P\.|TP\b)|\d+(?:\s*-\s*[A-Z]{1,2})?\b))|norma\s+(?P<norma>[IVXL]{1,6}\s+del\s+(?:T[ií]tulo\s+Preliminar\b|T\.\s?P\.|TP\b)))(?P<mid>[^.;\n]{0,45}?)\b(?:del?\s+la\s+|del\s+|de\s+)";
+
+/// Norm designations recognised after an article, spelled the way they are written out.
+const LAW_NAMES: &str = r"(?:Reglamento\s+(?:de\s+la\s+|del\s+)?(?:Ley\s+(?:Org[aá]nica\s+)?(?:N\.?\s*[°º]?\s*)?\d{4,5}|Ley\s+de\s+Protecci[oó]n\s+de\s+Datos\s+Personales|Ley\s+General\s+de\s+Contrataciones\s+P[uú]blicas|Ley\s+de\s+IA(?:\s+N\.?\s*[°º]?\s*\d{4,5})?)|D\.?\s*S\.?\s*(?:N\.?\s*[°º]?\s*)?\d{2,3}-\d{2,4}-[A-Z]{2,5}|D\.?\s*Leg\.?\s*(?:N\.?\s*[°º]?\s*)?\d{2,5}|D\.?\s*L\.?\s*(?:N\.?\s*[°º]?\s*)?\d{2,5}|Ley\s+(?:Org[aá]nica\s+)?(?:N\.?\s*[°º]?\s*)?\d{4,5}|R\.?\s*M\.?\s*(?:N\.?\s*[°º]?\s*)?\d{2,4}-\d{2,4}-[A-Z]{2,5}|TUO\s+(?:de\s+la\s+|del\s+)?(?:LPAG|Ley\s+del\s+IGV|IGV|C[oó]digo\s+Procesal\s+Civil|C[oó]digo\s+Tributario|Ley\s+(?:N\.?\s*[°º]?\s*)?\d{4,5})|Ley\s+del\s+IGV|Constituci[oó]n(?:\s+Pol[ií]tica(?:\s+del\s+Per[uú])?(?:\s+de\s+(?:1993|1979))?)?|C[oó]digo\s+(?:Civil|Penal|Procesal\s+Civil|Procesal\s+Penal|Procesal\s+Constitucional|Tributario|de\s+Ejecuci[oó]n\s+Penal)|LPAG|CPC)";
+
+/// Abbreviations courts use for the codes in the index, mapped to the norm each one names.
+const LAW_ABBREVIATIONS: &[(&str, &str)] = &[
+    ("NCPConst", "LEY-31307"),
+    ("CPConst", "LEY-31307"),
+    ("NCPP", "DL-957"),
+    ("CPP", "DL-957"),
+    ("CPC", "RM-010-93-JUS"),
+    ("CEP", "DL-654"),
+    ("LGS", "LEY-26887"),
+    ("LOM", "LEY-27972"),
+    ("LOPE", "LEY-29158"),
+    ("CP", "DL-635"),
+    ("CC", "DL-295"),
+    ("CT", "DS-133-2013-EF"),
+    ("Const.", "CON-1993"),
+];
+
+/// One article designation: a Título Preliminar numeral, or a number with an optional letter
+/// suffix and numerals ("431.1", "45-A", "2.24").
+const ART_NUM: &str = r"(?:TP-[IVXL]+\b|[IVXL]{1,6}\s+del\s+(?:T[ií]tulo\s+Preliminar\b|T\.\s?P\.|TP\b)|\d{1,4}(?:-[A-Z]{1,2})?\b[°º]?(?:\.\d{1,2}\b){0,2})";
+
+/// Words that mean the norm after them is not the one the article belongs to.
+const BRIDGE_GUARDS: &[&str] = &[
+    "derogad",
+    "modificad",
+    "sustituid",
+    "incorporad",
+    "reemplazad",
+    "por la",
+    "por el",
+    "mediante",
+    "remite",
+    "reglamento",
+];
 
 pub struct LexStore {
     conn: Connection,
@@ -826,19 +867,33 @@ impl LexStore {
 
     /// Deterministically verify Peruvian citations, repealed laws, and extinct public agencies
     /// inside any free-form text (legal memo, brief, or LLM response).
+    ///
+    /// Reads citations the way rulings write them ("art. 431.1 del CPP", "artículos 268, 269 y
+    /// 270 del CPP") and lists every article mention it could not check in `unchecked`.
     pub fn verify_citations(&self, text: &str) -> Result<VerifyReport> {
+        self.verify(text, true)
+    }
+
+    /// The citation reading the preregistered benchmark was graded with: explicit
+    /// "artículo N de <norma>" citations only. Changing it would change published scores.
+    pub fn verify_citations_prereg(&self, text: &str) -> Result<VerifyReport> {
+        self.verify(text, false)
+    }
+
+    fn verify(&self, text: &str, extended: bool) -> Result<VerifyReport> {
         let meta = self.meta()?;
         let mut issues: Vec<CitationIssue> = Vec::new();
         let mut verified: Vec<VerifiedCitation> = Vec::new();
         let mut seen_refs: HashSet<(String, String)> = HashSet::new();
+        // Where the explicit pass already settled a citation, so the extended pass leaves it alone.
+        let mut settled_starts: HashSet<usize> = HashSet::new();
+        let mut unchecked: Vec<UncheckedMention> = Vec::new();
 
         // 1. Detect explicit article + norm citations (e.g. "art. 210 del D.S. 006-2026-JUS",
         //    "artículo 34-A del TUO del IGV", "art. 146 del Reglamento de la Ley 29733",
         //    "artículo VI del Título Preliminar del Código Procesal Penal",
         //    "Norma IV del Título Preliminar del Código Tributario")
-        let cite_re = Regex::new(
-            r"(?i)\b(?:(?:art[ií]culos?|arts?\.?)\s+(?P<art>(?:TP-[IVXL]+\b|[IVXL]{1,6}\s+del\s+(?:T[ií]tulo\s+Preliminar\b|T\.\s?P\.|TP\b)|\d+(?:\s*-\s*[A-Z]{1,2})?\b))|norma\s+(?P<norma>[IVXL]{1,6}\s+del\s+(?:T[ií]tulo\s+Preliminar\b|T\.\s?P\.|TP\b)))(?P<mid>[^.;\n]{0,45}?)\b(?:del?\s+la\s+|del\s+|de\s+)(?P<law>(?:Reglamento\s+(?:de\s+la\s+|del\s+)?(?:Ley\s+(?:Org[aá]nica\s+)?(?:N\.?\s*[°º]?\s*)?\d{4,5}|Ley\s+de\s+Protecci[oó]n\s+de\s+Datos\s+Personales|Ley\s+General\s+de\s+Contrataciones\s+P[uú]blicas|Ley\s+de\s+IA(?:\s+N\.?\s*[°º]?\s*\d{4,5})?)|D\.?\s*S\.?\s*(?:N\.?\s*[°º]?\s*)?\d{2,3}-\d{2,4}-[A-Z]{2,5}|D\.?\s*Leg\.?\s*(?:N\.?\s*[°º]?\s*)?\d{2,5}|D\.?\s*L\.?\s*(?:N\.?\s*[°º]?\s*)?\d{2,5}|Ley\s+(?:Org[aá]nica\s+)?(?:N\.?\s*[°º]?\s*)?\d{4,5}|R\.?\s*M\.?\s*(?:N\.?\s*[°º]?\s*)?\d{2,4}-\d{2,4}-[A-Z]{2,5}|TUO\s+(?:de\s+la\s+|del\s+)?(?:LPAG|Ley\s+del\s+IGV|IGV|C[oó]digo\s+Procesal\s+Civil|C[oó]digo\s+Tributario|Ley\s+(?:N\.?\s*[°º]?\s*)?\d{4,5})|Ley\s+del\s+IGV|Constituci[oó]n(?:\s+Pol[ií]tica(?:\s+del\s+Per[uú])?(?:\s+de\s+(?:1993|1979))?)?|C[oó]digo\s+(?:Civil|Penal|Procesal\s+Civil|Procesal\s+Penal|Procesal\s+Constitucional|Tributario|de\s+Ejecuci[oó]n\s+Penal)|LPAG|CPC))"
-        )?;
+        let cite_re = Regex::new(&[CITE_PREFIX, "(?P<law>", LAW_NAMES, ")"].concat())?;
 
         for cap in cite_re.captures_iter(text) {
             let full_match = cap.get(0).map(|m| m.as_str()).unwrap_or("");
@@ -852,24 +907,16 @@ impl LexStore {
             let law_raw = cap.name("law").map(|m| m.as_str()).unwrap_or("");
             // Guard against bridging across repeal/modification clauses or skipping "Reglamento"
             let mid_norm = normalize_text(mid_raw);
-            if [
-                "derogad",
-                "modificad",
-                "sustituid",
-                "incorporad",
-                "reemplazad",
-                "por la",
-                "por el",
-                "mediante",
-                "remite",
-                "reglamento",
-            ]
-            .iter()
-            .any(|kw| mid_norm.contains(kw))
-            {
+            if BRIDGE_GUARDS.iter().any(|kw| mid_norm.contains(kw)) {
+                continue;
+            }
+            // "el artículo 283 y el artículo 2 de la Constitución": the norm belongs to the
+            // nearer article, so the extended pass decides whether the first one shares it.
+            if extended && extended_patterns().mention.is_match(mid_raw) {
                 continue;
             }
             if let Ok(res) = self.get_article(law_raw, art_raw) {
+                settled_starts.insert(cap.get(0).map(|m| m.start()).unwrap_or(0));
                 let key = (res.law_id.clone(), res.article.clone());
                 if !seen_refs.insert(key) {
                     continue;
@@ -916,6 +963,73 @@ impl LexStore {
                         spij_url: Some(res.spij_url),
                     }),
                     ArticleStatus::InForce | ArticleStatus::Unverifiable => {}
+                }
+            }
+        }
+
+        // 1b. Citations the explicit pattern cannot read: numerals ("art. 431.1"), court
+        //     abbreviations ("del CPP"), lists and chains that share one norm.
+        if extended {
+            for found in self.extended_citations(text, &settled_starts) {
+                match found {
+                    ExtendedCitation::Unchecked(mention) => unchecked.push(mention),
+                    ExtendedCitation::Checked { res, quote, inherited } => {
+                        // A norm inherited from a neighbouring citation is a guess: it may
+                        // confirm an article, never accuse one of not existing.
+                        if inherited && res.status == ArticleStatus::Missing {
+                            unchecked.push(UncheckedMention {
+                                quote,
+                                reason: "norm_ambiguous".to_string(),
+                            });
+                            continue;
+                        }
+                        if !seen_refs.insert((res.law_id.clone(), res.article.clone())) {
+                            continue;
+                        }
+                        verified.push(VerifiedCitation {
+                            law_id: res.law_id.clone(),
+                            article: res.article.clone(),
+                            status: res.status.clone(),
+                            quote: quote.clone(),
+                            spij_url: res.spij_url.clone(),
+                        });
+                        match res.status {
+                            ArticleStatus::Missing => issues.push(CitationIssue {
+                                level: "critical".to_string(),
+                                kind: "missing_article".to_string(),
+                                title: format!("Artículo inexistente: {} art. {}", res.law_id, res.article),
+                                quote,
+                                law_id: Some(res.law_id),
+                                article: Some(res.article),
+                                explanation: res.explanation,
+                                suggestion: Some(if res.reason == "beyond_preliminary_title" {
+                                    "Verifica el numeral: el Título Preliminar de esta norma es más corto.".to_string()
+                                } else {
+                                    format!(
+                                        "Verifica la numeración vigente (último artículo registrado: {}).",
+                                        res.max_num
+                                    )
+                                }),
+                                spij_url: Some(res.spij_url),
+                            }),
+                            ArticleStatus::Repealed => issues.push(CitationIssue {
+                                level: "critical".to_string(),
+                                kind: if res.reason == "law_repealed" {
+                                    "repealed_law_ref".to_string()
+                                } else {
+                                    "repealed_article".to_string()
+                                },
+                                title: format!("Cita derogada: {} art. {}", res.law_id, res.article),
+                                quote,
+                                law_id: Some(res.law_id),
+                                article: Some(res.article),
+                                explanation: res.explanation,
+                                suggestion: res.replaced_by.map(|r| format!("Reemplazada por: {r}")),
+                                spij_url: Some(res.spij_url),
+                            }),
+                            ArticleStatus::InForce | ArticleStatus::Unverifiable => {}
+                        }
+                    }
                 }
             }
         }
@@ -1003,15 +1117,129 @@ impl LexStore {
             .filter(|v| v.status == ArticleStatus::Unverifiable)
             .count();
 
+        let mentions_count = verified.len() + unchecked.len();
+        let notice = if !extended {
+            None
+        } else if !unchecked.is_empty() {
+            Some(format!(
+                "Menciones de artículos detectadas: {mentions_count}; sin verificar: {} (ver `unchecked`). \
+                 Los contadores en cero no significan que el texto esté libre de errores.",
+                unchecked.len()
+            ))
+        } else if mentions_count == 0 {
+            Some(
+                "No se detectó ninguna cita de artículo en el texto: no hay nada verificado. \
+                 Esto no equivale a un texto sin errores."
+                    .to_string(),
+            )
+        } else {
+            None
+        };
+
         Ok(VerifyReport {
             snapshot: meta.snapshot_date,
             critical_count,
             warning_count,
             live_citations_count,
             unverifiable_count,
+            mentions_count,
+            unchecked_count: unchecked.len(),
+            notice,
             issues,
             verified_citations: verified,
+            unchecked,
         })
+    }
+
+    /// Reads the citations the explicit pattern misses and looks each one up. A mention whose
+    /// norm cannot be told from the text comes back unchecked, never guessed.
+    fn extended_citations(&self, text: &str, settled_starts: &HashSet<usize>) -> Vec<ExtendedCitation> {
+        let patterns = extended_patterns();
+        let mentions: Vec<regex::Captures<'_>> = patterns.mention.captures_iter(text).collect();
+        let spans: Vec<(usize, usize)> = mentions
+            .iter()
+            .map(|cap| cap.get(0).map(|m| (m.start(), m.end())).unwrap_or((0, 0)))
+            .collect();
+
+        // The norm of each mention, resolved right to left so a chain can inherit from the next one:
+        // (what to look up, where its name ends in the text, whether it was inherited).
+        let mut norms: Vec<Option<(String, usize, bool)>> = vec![None; mentions.len()];
+        for i in (0..mentions.len()).rev() {
+            let (_, end) = spans[i];
+            let next_start = spans.get(i + 1).map(|span| span.0);
+            let direct = patterns.norm_after.captures(&text[end..]).and_then(|cap| {
+                let mid = cap.name("mid").map(|m| m.as_str()).unwrap_or("");
+                let mid_norm = normalize_text(mid);
+                if BRIDGE_GUARDS.iter().any(|kw| mid_norm.contains(kw)) {
+                    return None;
+                }
+                let whole = cap.get(0)?;
+                let (query, norm_start) = if let Some(name) = cap.name("law") {
+                    (name.as_str().to_string(), name.start())
+                } else {
+                    let abbr = cap.name("abbr")?;
+                    // Without "del", an abbreviation only binds when it follows the article directly.
+                    let bare = cap.name("prep").is_none();
+                    if bare && !mid.chars().all(|c| c.is_whitespace() || matches!(c, ',' | '(' | ')')) {
+                        return None;
+                    }
+                    let id = LAW_ABBREVIATIONS.iter().find(|(a, _)| *a == abbr.as_str())?.1;
+                    (id.to_string(), abbr.start())
+                };
+                // A norm that sits past the next mention belongs to that mention first.
+                if next_start.is_some_and(|next| end + norm_start > next) {
+                    return None;
+                }
+                Some((query, end + whole.end(), false))
+            });
+            norms[i] = direct.or_else(|| {
+                let next = next_start?;
+                let gap = &text[end..next];
+                if gap.len() > 60 || !patterns.chain.is_match(gap) {
+                    return None;
+                }
+                norms[i + 1].clone().map(|(query, norm_end, _)| (query, norm_end, true))
+            });
+        }
+
+        let mut out = Vec::new();
+        for (i, cap) in mentions.iter().enumerate() {
+            let (start, end) = spans[i];
+            let Some((query, norm_end, inherited)) = &norms[i] else {
+                if !settled_starts.contains(&start) {
+                    out.push(ExtendedCitation::Unchecked(UncheckedMention {
+                        quote: excerpt(text, start, end + 40),
+                        reason: "norm_not_identified".to_string(),
+                    }));
+                }
+                continue;
+            };
+            let quote = if *inherited {
+                excerpt(text, start, end)
+            } else {
+                excerpt(text, start, *norm_end)
+            };
+            let numbers = cap.name("nums").map(|m| m.as_str()).unwrap_or("");
+            for number in patterns.number.find_iter(numbers) {
+                let article = patterns
+                    .base_number
+                    .find(number.as_str())
+                    .map(|m| m.as_str())
+                    .unwrap_or(number.as_str());
+                match self.get_article(query, article) {
+                    Ok(res) => out.push(ExtendedCitation::Checked {
+                        res: Box::new(res),
+                        quote: quote.clone(),
+                        inherited: *inherited,
+                    }),
+                    Err(_) => out.push(ExtendedCitation::Unchecked(UncheckedMention {
+                        quote: quote.clone(),
+                        reason: "norm_not_in_index".to_string(),
+                    })),
+                }
+            }
+        }
+        out
     }
 
     pub fn query_congreso(
@@ -1136,6 +1364,86 @@ impl LexStore {
             bills,
         })
     }
+}
+
+enum ExtendedCitation {
+    Checked {
+        res: Box<RefCheckResult>,
+        quote: String,
+        inherited: bool,
+    },
+    Unchecked(UncheckedMention),
+}
+
+struct ExtendedPatterns {
+    /// "artículo 255.2", "arts. 268, 269 y 270": the word and every number that follows it.
+    mention: Regex,
+    number: Regex,
+    /// The article itself, without numerals: "431" in "431.1".
+    base_number: Regex,
+    /// The norm an article belongs to, read from the text right after the mention.
+    norm_after: Regex,
+    /// What may join two mentions that share one norm: "y", "concordante con el".
+    chain: Regex,
+}
+
+fn extended_patterns() -> &'static ExtendedPatterns {
+    static PATTERNS: OnceLock<ExtendedPatterns> = OnceLock::new();
+    PATTERNS.get_or_init(|| {
+        let abbreviations = LAW_ABBREVIATIONS
+            .iter()
+            .map(|(abbr, _)| match abbr.strip_suffix('.') {
+                Some(stem) => format!(r"{}\.", regex::escape(stem)),
+                None => format!(r"{}\b", regex::escape(abbr)),
+            })
+            .collect::<Vec<_>>()
+            .join("|");
+        let mention = [
+            r"(?i)\b(?:art[ií]culos?|arts?\.?)\s*(?P<nums>",
+            ART_NUM,
+            r"(?:(?:\s*,\s*|\s+(?:y|e|al)\s+)",
+            ART_NUM,
+            r")*)",
+        ]
+        .concat();
+        // Up to 45 characters of the same sentence may sit in between ("inciso 5,", "inc. 3 del").
+        let norm_after = [
+            r"^(?P<mid>(?:(?i:incs?|nums?|lits?|ap|p[aá]rr|ord)\.|[^.;\n]){0,45}?)",
+            r"(?:(?i:\b(?:de\s+la\s+|del\s+|de\s+))(?P<law>(?i:",
+            LAW_NAMES,
+            r"))|(?P<prep>(?i:\b(?:de\s+la\s+|del\s+|de\s+)))?\b(?P<abbr>",
+            &abbreviations,
+            r"))",
+        ]
+        .concat();
+        ExtendedPatterns {
+            mention: Regex::new(&mention).expect("mention pattern"),
+            number: Regex::new(&["(?i)", ART_NUM].concat()).expect("number pattern"),
+            base_number: Regex::new(r"^\d{1,4}(?:-[A-Za-z]{1,2})?").expect("base number pattern"),
+            norm_after: Regex::new(&norm_after).expect("norm pattern"),
+            chain: Regex::new(
+                r"(?i)^\s*(?:,\s*|,?\s*(?:y|e|o)\s+|,?\s*(?:concordante|concordad[oa]s?|en\s+concordancia|en\s+relaci[oó]n|en\s+conexi[oó]n)\s+con\s+)(?:(?:el|la|los|las)\s+)?$",
+            )
+            .expect("chain pattern"),
+        }
+    })
+}
+
+/// `text[start..end]` on character boundaries, capped at the end of the text and of the line.
+fn excerpt(text: &str, start: usize, end: usize) -> String {
+    let mut end = end.min(text.len());
+    while !text.is_char_boundary(end) {
+        end += 1;
+    }
+    let mut slice = &text[start..end];
+    // The cut landed inside a word: drop that word.
+    let mid_word = slice.ends_with(char::is_alphanumeric) && text[end..].starts_with(char::is_alphanumeric);
+    if mid_word {
+        if let Some(space) = slice.rfind(char::is_whitespace) {
+            slice = &slice[..space];
+        }
+    }
+    slice.lines().next().unwrap_or(slice).trim().to_string()
 }
 
 pub fn normalize_art_key(raw: &str) -> String {
