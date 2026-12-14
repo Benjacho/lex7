@@ -2,6 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::{BufRead, BufReader};
 use std::path::Path;
+use std::sync::OnceLock;
 
 use anyhow::{Context, Result, anyhow};
 use regex::Regex;
@@ -626,6 +627,37 @@ impl LexStore {
             });
         }
 
+        // Título Preliminar numerals run I..tp_max with no gaps: one past tp_max does not exist.
+        if let Some(roman) = art_key.strip_prefix("TP-") {
+            let tp_max: String = self
+                .conn
+                .query_row("SELECT tp_max FROM laws WHERE id = ?1", params![law.id], |r| r.get(0))
+                .optional()?
+                .unwrap_or_default();
+            if !tp_max.is_empty() && roman_val(roman) > roman_val(&tp_max) {
+                return Ok(RefCheckResult {
+                    status: ArticleStatus::Missing,
+                    reason: "beyond_preliminary_title".to_string(),
+                    law_id: law.id,
+                    law_title: law.title.clone(),
+                    law_status: law.status,
+                    replaced_by: law.replaced_by,
+                    article: art_key.clone(),
+                    spij_id: law.spij_id,
+                    spij_url: law.spij_url,
+                    max_num: law.max_num,
+                    index_complete: law.index_complete,
+                    heading: None,
+                    text: None,
+                    findings,
+                    explanation: format!(
+                        "El art. {roman} del Título Preliminar NO existe en {} (su Título Preliminar llega hasta el art. {tp_max}).",
+                        law.title
+                    ),
+                });
+            }
+        }
+
         // Not in index: distinguish missing (provable on complete index) vs unverifiable (partial index or suffix)
         if !law.index_complete {
             return Ok(RefCheckResult {
@@ -801,14 +833,21 @@ impl LexStore {
         let mut seen_refs: HashSet<(String, String)> = HashSet::new();
 
         // 1. Detect explicit article + norm citations (e.g. "art. 210 del D.S. 006-2026-JUS",
-        //    "artículo 34-A del TUO del IGV", "art. 146 del Reglamento de la Ley 29733")
+        //    "artículo 34-A del TUO del IGV", "art. 146 del Reglamento de la Ley 29733",
+        //    "artículo VI del Título Preliminar del Código Procesal Penal",
+        //    "Norma IV del Título Preliminar del Código Tributario")
         let cite_re = Regex::new(
-            r"(?i)\b(?:art[ií]culos?|arts?\.?)\s+(?P<art>(?:TP-[IVXL]+|\d+(?:\s*-\s*[A-Z]{1,2})?))\b(?P<mid>[^.;\n]{0,45}?)\b(?:del?\s+la\s+|del\s+|de\s+)(?P<law>(?:Reglamento\s+(?:de\s+la\s+|del\s+)?(?:Ley\s+(?:Org[aá]nica\s+)?(?:N\.?\s*[°º]?\s*)?\d{4,5}|Ley\s+de\s+Protecci[oó]n\s+de\s+Datos\s+Personales|Ley\s+General\s+de\s+Contrataciones\s+P[uú]blicas|Ley\s+de\s+IA(?:\s+N\.?\s*[°º]?\s*\d{4,5})?)|D\.?\s*S\.?\s*(?:N\.?\s*[°º]?\s*)?\d{2,3}-\d{2,4}-[A-Z]{2,5}|D\.?\s*Leg\.?\s*(?:N\.?\s*[°º]?\s*)?\d{2,5}|D\.?\s*L\.?\s*(?:N\.?\s*[°º]?\s*)?\d{2,5}|Ley\s+(?:Org[aá]nica\s+)?(?:N\.?\s*[°º]?\s*)?\d{4,5}|R\.?\s*M\.?\s*(?:N\.?\s*[°º]?\s*)?\d{2,4}-\d{2,4}-[A-Z]{2,5}|TUO\s+(?:de\s+la\s+|del\s+)?(?:LPAG|Ley\s+del\s+IGV|IGV|C[oó]digo\s+Procesal\s+Civil|C[oó]digo\s+Tributario|Ley\s+(?:N\.?\s*[°º]?\s*)?\d{4,5})|Ley\s+del\s+IGV|Constituci[oó]n(?:\s+Pol[ií]tica(?:\s+del\s+Per[uú])?(?:\s+de\s+(?:1993|1979))?)?|C[oó]digo\s+(?:Civil|Penal|Procesal\s+Civil|Procesal\s+Penal|Procesal\s+Constitucional|Tributario|de\s+Ejecuci[oó]n\s+Penal)|LPAG|CPC))"
+            r"(?i)\b(?:(?:art[ií]culos?|arts?\.?)\s+(?P<art>(?:TP-[IVXL]+\b|[IVXL]{1,6}\s+del\s+(?:T[ií]tulo\s+Preliminar\b|T\.\s?P\.|TP\b)|\d+(?:\s*-\s*[A-Z]{1,2})?\b))|norma\s+(?P<norma>[IVXL]{1,6}\s+del\s+(?:T[ií]tulo\s+Preliminar\b|T\.\s?P\.|TP\b)))(?P<mid>[^.;\n]{0,45}?)\b(?:del?\s+la\s+|del\s+|de\s+)(?P<law>(?:Reglamento\s+(?:de\s+la\s+|del\s+)?(?:Ley\s+(?:Org[aá]nica\s+)?(?:N\.?\s*[°º]?\s*)?\d{4,5}|Ley\s+de\s+Protecci[oó]n\s+de\s+Datos\s+Personales|Ley\s+General\s+de\s+Contrataciones\s+P[uú]blicas|Ley\s+de\s+IA(?:\s+N\.?\s*[°º]?\s*\d{4,5})?)|D\.?\s*S\.?\s*(?:N\.?\s*[°º]?\s*)?\d{2,3}-\d{2,4}-[A-Z]{2,5}|D\.?\s*Leg\.?\s*(?:N\.?\s*[°º]?\s*)?\d{2,5}|D\.?\s*L\.?\s*(?:N\.?\s*[°º]?\s*)?\d{2,5}|Ley\s+(?:Org[aá]nica\s+)?(?:N\.?\s*[°º]?\s*)?\d{4,5}|R\.?\s*M\.?\s*(?:N\.?\s*[°º]?\s*)?\d{2,4}-\d{2,4}-[A-Z]{2,5}|TUO\s+(?:de\s+la\s+|del\s+)?(?:LPAG|Ley\s+del\s+IGV|IGV|C[oó]digo\s+Procesal\s+Civil|C[oó]digo\s+Tributario|Ley\s+(?:N\.?\s*[°º]?\s*)?\d{4,5})|Ley\s+del\s+IGV|Constituci[oó]n(?:\s+Pol[ií]tica(?:\s+del\s+Per[uú])?(?:\s+de\s+(?:1993|1979))?)?|C[oó]digo\s+(?:Civil|Penal|Procesal\s+Civil|Procesal\s+Penal|Procesal\s+Constitucional|Tributario|de\s+Ejecuci[oó]n\s+Penal)|LPAG|CPC))"
         )?;
 
         for cap in cite_re.captures_iter(text) {
             let full_match = cap.get(0).map(|m| m.as_str()).unwrap_or("");
-            let art_raw = cap.name("art").map(|m| m.as_str()).unwrap_or("");
+            // `norma` only ever captures a Título Preliminar numeral ("Norma IV del Título Preliminar").
+            let art_raw = cap
+                .name("art")
+                .or_else(|| cap.name("norma"))
+                .map(|m| m.as_str())
+                .unwrap_or("");
             let mid_raw = cap.name("mid").map(|m| m.as_str()).unwrap_or("");
             let law_raw = cap.name("law").map(|m| m.as_str()).unwrap_or("");
             // Guard against bridging across repeal/modification clauses or skipping "Reglamento"
@@ -851,10 +890,14 @@ impl LexStore {
                         law_id: Some(res.law_id),
                         article: Some(res.article),
                         explanation: res.explanation,
-                        suggestion: Some(format!(
-                            "Verifica la numeración vigente (último artículo registrado: {}).",
-                            res.max_num
-                        )),
+                        suggestion: Some(if res.reason == "beyond_preliminary_title" {
+                            "Verifica el numeral: el Título Preliminar de esta norma es más corto.".to_string()
+                        } else {
+                            format!(
+                                "Verifica la numeración vigente (último artículo registrado: {}).",
+                                res.max_num
+                            )
+                        }),
                         spij_url: Some(res.spij_url),
                     }),
                     ArticleStatus::Repealed => issues.push(CitationIssue {
@@ -1097,10 +1140,13 @@ impl LexStore {
 
 pub fn normalize_art_key(raw: &str) -> String {
     let mut s = raw.trim().to_uppercase();
-    for prefix in ["ARTÍCULO ", "ARTICULO ", "ART. ", "ART ", "ARTS. "] {
+    for prefix in ["ARTÍCULO ", "ARTICULO ", "ART. ", "ART ", "ARTS. ", "NORMA "] {
         if let Some(rest) = s.strip_prefix(prefix) {
             s = rest.trim().to_string();
         }
+    }
+    if let Some(tp) = preliminary_title_key(&s) {
+        return tp;
     }
     s = s.replace(['°', 'º'], "");
     s = s.replace(" - ", "-").replace(" -", "-").replace("- ", "-");
@@ -1108,6 +1154,24 @@ pub fn normalize_art_key(raw: &str) -> String {
         return "UNICO".to_string();
     }
     s.trim().to_string()
+}
+
+/// Título Preliminar designations in the forms people write them: `TP-VI`, `VI`, `VI del Título
+/// Preliminar`, `Título Preliminar, artículo VI`, `T.P. VI`. Input is already upper-cased.
+fn preliminary_title_key(s: &str) -> Option<String> {
+    static FORMS: OnceLock<[Regex; 3]> = OnceLock::new();
+    static ROMAN_OK: OnceLock<Regex> = OnceLock::new();
+    const TP: &str = r"(?:T[IÍ]TULO\s+PRELIMINAR|T\.\s?P\.|TP)";
+    let forms = FORMS.get_or_init(|| {
+        [
+            Regex::new(&format!(r"^{TP}[\s.,\-]*(?:ART[IÍ]CULO\s+)?([IVXL]{{1,6}})\.?$")).unwrap(),
+            Regex::new(&format!(r"^([IVXL]{{1,6}})\.?\s*(?:DEL\s+)?{TP}\.?$")).unwrap(),
+            Regex::new(r"^([IVXL]{1,6})\.?$").unwrap(),
+        ]
+    });
+    let roman_ok = ROMAN_OK.get_or_init(|| Regex::new(r"^X{0,2}(?:IX|IV|V?I{0,3})$").unwrap());
+    let roman = forms.iter().find_map(|rx| rx.captures(s))?.get(1)?.as_str();
+    roman_ok.is_match(roman).then(|| format!("TP-{roman}"))
 }
 
 pub fn normalize_text(s: &str) -> String {

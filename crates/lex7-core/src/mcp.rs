@@ -186,7 +186,7 @@ pub fn tool_definitions() -> Value {
                 "type": "object",
                 "properties": {
                     "law": { "type": "string", "description": "Canonical ID or common name (e.g. 'DS-006-2026-JUS', 'LPAG', 'LEY-29733')" },
-                    "article": { "type": "string", "description": "Article number (e.g. '233', '34-A', 'TP-I', 'UNICO')" }
+                    "article": { "type": "string", "description": "Article designation (e.g. '233', '34-A', 'TP-I' or 'VI del Título Preliminar', 'UNICO')" }
                 },
                 "required": ["law", "article"]
             }

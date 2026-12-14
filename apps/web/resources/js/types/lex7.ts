@@ -138,3 +138,51 @@ export interface NormSummary {
     index_complete: boolean;
     aliases: string[];
 }
+
+export interface AuthUser {
+    id: number;
+    name: string;
+    email: string;
+    workos_user_id?: string | null;
+    avatar_url?: string | null;
+    current_organization_id?: number | null;
+}
+
+export interface OrganizationSummary {
+    id: number;
+    name: string;
+    slug: string;
+    plan: string;
+    role?: string;
+    workos_org_id?: string | null;
+}
+
+export interface OrgMember {
+    id: number;
+    name: string;
+    email: string;
+    role: string;
+}
+
+export interface ApiKeyItem {
+    id: number;
+    organization_id: number;
+    user_id: number;
+    name: string;
+    key_prefix: string;
+    last_used_at?: string | null;
+    revoked_at?: string | null;
+    created_at?: string | null;
+}
+
+export interface McpUsageLogItem {
+    id: number;
+    organization_id?: number | null;
+    user_id?: number | null;
+    auth_kind: string;
+    method: string;
+    tool_name?: string | null;
+    latency_ms: number;
+    ok: boolean;
+    created_at?: string | null;
+}

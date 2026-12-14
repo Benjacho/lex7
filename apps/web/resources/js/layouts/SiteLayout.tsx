@@ -1,7 +1,7 @@
-import { Link, usePage } from '@inertiajs/react';
-import { ArrowUpRight } from 'lucide-react';
+import { Link, router, usePage } from '@inertiajs/react';
+import { ArrowUpRight, LogOut } from 'lucide-react';
 import type { ReactNode } from 'react';
-import type { SnapshotMeta } from '../types/lex7';
+import type { AuthUser, SnapshotMeta } from '../types/lex7';
 
 interface SiteLayoutProps {
     children: ReactNode;
@@ -10,13 +10,19 @@ interface SiteLayoutProps {
 }
 
 export function SiteLayout({ children, darkHeader = false }: SiteLayoutProps) {
-    const { url } = usePage();
+    const page = usePage<{ authUser?: AuthUser | null }>();
+    const url = page.url;
+    const authUser = page.props.authUser ?? null;
 
     const navItems = [
         { href: '/auditor', label: 'Auditor de escritos' },
         { href: '/index', label: 'Índice de IA Legal' },
         { href: '/mcp', label: 'Conectar a tu IA' },
     ];
+
+    const handleLogout = () => {
+        router.post('/logout');
+    };
 
     return (
         <div className="flex min-h-screen flex-col bg-[#FAFAF9] text-[#0F0E0D]">
@@ -58,16 +64,58 @@ export function SiteLayout({ children, darkHeader = false }: SiteLayoutProps) {
                         })}
                     </nav>
 
-                    <Link
-                        href="/mcp"
-                        className={
-                            darkHeader
-                                ? 'inline-flex items-center gap-1.5 rounded bg-[#FAFAF9] px-3.5 py-2 text-xs font-medium text-[#0F0E0D] transition-colors hover:bg-white/85'
-                                : 'inline-flex items-center gap-1.5 rounded bg-[#0F0E0D] px-3.5 py-2 text-xs font-medium text-[#FAFAF9] transition-colors hover:bg-[#2A2825]'
-                        }
-                    >
-                        Conectar en 30 s
-                    </Link>
+                    <div className="flex items-center gap-3">
+                        {authUser ? (
+                            <>
+                                <Link
+                                    href="/dashboard"
+                                    className={
+                                        darkHeader
+                                            ? 'inline-flex items-center gap-2 rounded bg-[#FAFAF9] px-3.5 py-2 text-xs font-medium text-[#0F0E0D] transition-colors hover:bg-white/85'
+                                            : 'inline-flex items-center gap-2 rounded bg-[#0F0E0D] px-3.5 py-2 text-xs font-medium text-[#FAFAF9] transition-colors hover:bg-[#2A2825]'
+                                    }
+                                >
+                                    <span>Panel</span>
+                                    <span className="hidden opacity-65 sm:inline">· {authUser.name.split(' ')[0]}</span>
+                                </Link>
+                                <button
+                                    type="button"
+                                    onClick={handleLogout}
+                                    title="Cerrar sesión"
+                                    className={
+                                        darkHeader
+                                            ? 'inline-flex h-8 w-8 items-center justify-center rounded border border-white/15 text-white/70 transition-colors hover:border-white/40 hover:text-white'
+                                            : 'inline-flex h-8 w-8 items-center justify-center rounded border border-[#E5E3DF] text-[#5C5952] transition-colors hover:border-[#0F0E0D] hover:text-[#0F0E0D]'
+                                    }
+                                >
+                                    <LogOut className="h-3.5 w-3.5" strokeWidth={1.6} />
+                                </button>
+                            </>
+                        ) : (
+                            <>
+                                <Link
+                                    href="/login"
+                                    className={
+                                        darkHeader
+                                            ? 'text-xs text-white/70 transition-colors hover:text-white'
+                                            : 'text-xs text-[#5C5952] transition-colors hover:text-[#0F0E0D]'
+                                    }
+                                >
+                                    Iniciar sesión
+                                </Link>
+                                <Link
+                                    href="/mcp"
+                                    className={
+                                        darkHeader
+                                            ? 'inline-flex items-center gap-1.5 rounded bg-[#FAFAF9] px-3.5 py-2 text-xs font-medium text-[#0F0E0D] transition-colors hover:bg-white/85'
+                                            : 'inline-flex items-center gap-1.5 rounded bg-[#0F0E0D] px-3.5 py-2 text-xs font-medium text-[#FAFAF9] transition-colors hover:bg-[#2A2825]'
+                                    }
+                                >
+                                    Conectar en 30 s
+                                </Link>
+                            </>
+                        )}
+                    </div>
                 </div>
             </header>
 

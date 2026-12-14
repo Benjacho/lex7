@@ -1,7 +1,9 @@
 use laravel::auth::{Authenticatable, RememberToken};
 use laravel::hash::PasswordHash;
-use laravel::model::{Faker, IntoCreate, create, factory, model};
+use laravel::model::{BelongsToMany, Faker, HasMany, IntoCreate, create, factory, model};
 use laravel::time::Timestamp;
+
+use crate::models::{Organization, OrganizationMembership};
 
 #[model]
 #[derive(Authenticatable)]
@@ -10,12 +12,21 @@ pub struct User {
     pub name: String,
     pub email: String,
     pub email_verified_at: Option<Timestamp>,
+    pub workos_user_id: Option<String>,
+    pub avatar_url: Option<String>,
+    pub current_organization_id: Option<i64>,
     #[serde(skip)]
     pub password: PasswordHash,
     #[serde(skip)]
     pub remember_token: Option<RememberToken>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
+
+    #[belongs_to_many(table = "organization_memberships")]
+    pub organizations: BelongsToMany<Organization>,
+
+    #[has_many]
+    pub memberships: HasMany<OrganizationMembership>,
 }
 
 #[factory(User)]

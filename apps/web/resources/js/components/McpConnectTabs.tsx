@@ -1,16 +1,21 @@
 import { Check, Copy } from 'lucide-react';
 import { useState } from 'react';
 
-type ClientTab = 'claude' | 'cursor' | 'agy' | 'http';
+type ClientTab = 'web' | 'claude' | 'cursor' | 'http';
 
 interface McpConnectTabsProps {
     dark?: boolean;
 }
 
 const SNIPPETS: Record<ClientTab, { label: string; hint: string; code: string }> = {
+    web: {
+        label: 'Claude y ChatGPT (1 clic)',
+        hint: 'En Claude: Customize → Connectors → Add custom connector. En ChatGPT: Ajustes → Aplicaciones / MCP. Pega esta URL e inicia sesión con Google:',
+        code: `https://lex7.pe/api/mcp`,
+    },
     claude: {
-        label: 'Claude Desktop',
-        hint: 'claude_desktop_config.json',
+        label: 'Claude Desktop local',
+        hint: 'claude_desktop_config.json (sin internet, SQLite local)',
         code: `{
   "mcpServers": {
     "lex7": {
@@ -21,24 +26,22 @@ const SNIPPETS: Record<ClientTab, { label: string; hint: string; code: string }>
 }`,
     },
     cursor: {
-        label: 'Cursor / HTTP',
-        hint: 'Endpoint Streamable HTTP JSON-RPC',
+        label: 'Cursor / API Key',
+        hint: 'Genera una API key por estudio en /dashboard y úsala por Bearer token:',
         code: `{
   "mcpServers": {
     "lex7": {
-      "url": "https://lex7.pe/api/mcp"
+      "url": "https://lex7.pe/api/mcp",
+      "headers": {
+        "Authorization": "Bearer lex7_tu_clave_del_estudio"
+      }
     }
   }
 }`,
     },
-    agy: {
-        label: 'Antigravity',
-        hint: 'CLI agy',
-        code: `agy mcp add lex7 -- lex7-mcp serve --db /ruta/a/lex7.sqlite`,
-    },
     http: {
         label: 'REST',
-        hint: 'POST /api/v1/verify',
+        hint: 'POST /api/v1/verify — auditoría determinista de citas',
         code: `curl -X POST https://lex7.pe/api/v1/verify \\
   -H "Content-Type: application/json" \\
   -d '{"text":"Conforme al art. 34-A del TUO del IGV y el art. 210 del D.S. 006-2026-JUS ante el OSCE."}'`,
@@ -46,7 +49,7 @@ const SNIPPETS: Record<ClientTab, { label: string; hint: string; code: string }>
 };
 
 export function McpConnectTabs({ dark = false }: McpConnectTabsProps) {
-    const [tab, setTab] = useState<ClientTab>('claude');
+    const [tab, setTab] = useState<ClientTab>('web');
     const [copied, setCopied] = useState(false);
 
     const active = SNIPPETS[tab];

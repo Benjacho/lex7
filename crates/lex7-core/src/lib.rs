@@ -20,7 +20,7 @@ mod tests {
     use crate::model::ArticleStatus;
     use crate::store::LexStore;
 
-    fn build_test_store() -> (LexStore, PathBuf) {
+    fn build_test_store(tag: &str) -> (LexStore, PathBuf) {
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .parent()
             .unwrap()
@@ -28,7 +28,7 @@ mod tests {
             .unwrap()
             .to_path_buf();
         let snap = root.join("data/snapshots/leyes-pe-v0.3.0");
-        let db_path = std::env::temp_dir().join(format!("lex7_test_{}.sqlite", std::process::id()));
+        let db_path = std::env::temp_dir().join(format!("lex7_test_{tag}_{}.sqlite", std::process::id()));
         let meta = LexStore::ingest(&snap, None, &db_path).expect("ingest snapshot");
         assert_eq!(meta.laws_count, 85);
         assert!(meta.articles_count > 10_000);
@@ -38,7 +38,7 @@ mod tests {
 
     #[test]
     fn resolves_norms_and_catches_real_opus_hallucinations() {
-        let (store, db_path) = build_test_store();
+        let (store, db_path) = build_test_store("core");
 
         // 1. IGV Art. 34-A (repealed by D.Leg. 1116, missed by Opus + web search!)
         let igv = store.get_article("TUO del IGV", "34-A").unwrap();
@@ -230,6 +230,74 @@ mod tests {
             assert_eq!(gold.passed_cases, 70, "all 70 gold oracle answers must pass");
             assert_eq!(bad.passed_cases, 0, "all 70 hallucinated answers must fail");
         }
+
+        let _ = std::fs::remove_file(db_path);
+    }
+
+    #[test]
+    fn verifies_preliminary_title_citations_as_lawyers_write_them() {
+        let (store, db_path) = build_test_store("tp");
+
+        // Every spelling of the same designation resolves to the index key `TP-VI`.
+        for spelling in [
+            "TP-VI",
+            "VI",
+            "vi del título preliminar",
+            "Artículo VI del Título Preliminar",
+            "Título Preliminar, artículo VI",
+            "T.P. VI",
+        ] {
+            let res = store.get_article("Código Civil", spelling).unwrap();
+            assert_eq!(res.article, "TP-VI", "spelling: {spelling}");
+            assert_eq!(res.status, ArticleStatus::InForce, "spelling: {spelling}");
+        }
+        // Arabic, lettered and single-article designations keep their keys.
+        assert_eq!(crate::store::normalize_art_key("Art. 34-A"), "34-A");
+        assert_eq!(crate::store::normalize_art_key("210"), "210");
+        assert_eq!(crate::store::normalize_art_key("único"), "UNICO");
+        assert_eq!(crate::store::normalize_art_key("XL"), "XL");
+
+        // Free text: the natural forms are detected instead of silently skipped.
+        let report = store
+            .verify_citations(
+                "Según el artículo II del Título Preliminar del Código Civil, el art. VII del T.P. del \
+                 Código Civil, el artículo IX del Título Preliminar del Código Procesal Penal y la \
+                 Norma IV del Título Preliminar del Código Tributario.",
+            )
+            .unwrap();
+        let found: Vec<(&str, &str)> = report
+            .verified_citations
+            .iter()
+            .map(|c| (c.law_id.as_str(), c.article.as_str()))
+            .collect();
+        assert_eq!(
+            found,
+            vec![
+                ("DL-295", "TP-II"),
+                ("DL-295", "TP-VII"),
+                ("DL-957", "TP-IX"),
+                ("DS-133-2013-EF", "TP-IV"),
+            ]
+        );
+        assert!(report.verified_citations.iter().all(|c| c.status == ArticleStatus::InForce));
+        assert_eq!(report.critical_count, 0);
+
+        // A numeral past the end of the Título Preliminar is a provable hallucination.
+        let beyond = store.get_article("Código Civil", "TP-XV").unwrap();
+        assert_eq!(beyond.status, ArticleStatus::Missing);
+        assert_eq!(beyond.reason, "beyond_preliminary_title");
+        let report = store
+            .verify_citations("Conforme al artículo XV del Título Preliminar del Código Civil.")
+            .unwrap();
+        assert_eq!(report.critical_count, 1);
+        assert_eq!(report.issues[0].kind, "missing_article");
+
+        // "norma" followed by an arabic number is not a citation and must not hide the real one.
+        let report = store
+            .verify_citations("La norma 2 del artículo 1969 del Código Civil es clara.")
+            .unwrap();
+        assert_eq!(report.verified_citations.len(), 1);
+        assert_eq!(report.verified_citations[0].article, "1969");
 
         let _ = std::fs::remove_file(db_path);
     }
