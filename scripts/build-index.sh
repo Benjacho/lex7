@@ -66,7 +66,7 @@ fi
 
 CATALOG_ARGS=()
 if [ -n "${CATALOG_DIR:-}" ]; then
-  expected="$(grep -o '"sha256": *"[0-9a-f]*"' "$CATALOG_DIR/spij-catalog.manifest.json" | grep -o '[0-9a-f]\{64\}')"
+  expected="$(grep -o '"sha256": *"[0-9a-f]*"' "$CATALOG_DIR/spij-catalog.manifest.json" | grep -o '[0-9a-f]\{64\}' || true)"
   actual="$(sha256_of "$CATALOG_DIR/spij-catalog.jsonl")"
   if [ -z "$expected" ] || [ "$actual" != "$expected" ]; then
     echo "Checksum mismatch for the norm catalog: its manifest says '${expected}', got $actual" >&2
