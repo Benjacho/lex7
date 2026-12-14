@@ -168,6 +168,7 @@ jobs:
           INDEX_SHA256: ${{ steps.publish.outputs.sha }}
           ARTICLES_COUNT: ${{ steps.publish.outputs.articles }}
         run: |
+          . data/catalog/catalog.lock
           {
             sed -n '/^#/p' data/index.lock
             echo "INDEX_TAG=$INDEX_TAG"
@@ -176,6 +177,7 @@ jobs:
             echo "LEYES_PE_REPO=$LEYES_PE_REPO"
             echo "LEYES_PE_REF=$LEYES_PE_REF"
             echo "ARTICLES_COUNT=$ARTICLES_COUNT"
+            echo "CATALOG_TAG=$CATALOG_TAG"
           } > index.lock.new
           mv index.lock.new data/index.lock
 

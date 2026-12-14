@@ -42,8 +42,14 @@ the catalog is complete for the kinds it names. It writes:
 - `spij-catalog.manifest.json`: the count SPIJ declared and the count fetched, per kind and set,
   and the SHA-256 of the catalog. In git: it says which catalog an index must be built from.
 
-To put it in an index, set `CATALOG_DIR` for `scripts/build-index.sh` (it checks the SHA-256), or
-pass `--catalog <DIR>` to `lex7-mcp ingest`. An index built without a catalog answers as before.
+The catalog is published as the asset of a `catalog-YYYY-MM-DD` release, and
+`data/catalog/catalog.lock` says which one. `scripts/build-index.sh` downloads it, checks it
+against the SHA-256 in the manifest and puts it in the index; `scripts/index-gate.sh` rejects an
+index without it. To build with another catalog, set `CATALOG_DIR`, or pass `--catalog <DIR>` to
+`lex7-mcp ingest`. An index built without a catalog answers as before.
+
+To publish a new catalog: run `fetch` and `build`, create the release with `spij-catalog.jsonl`,
+and commit the new manifest and `catalog.lock` together.
 
 ## When lex7 says a norm does not exist
 

@@ -41,7 +41,7 @@ done < "$ROOT_DIR/data/index-required.txt"
 
 if problem="$($LEX7_MCP coverage --db "$DB" --check 2>&1 > /dev/null)"; then
   pass "norm catalog holds what SPIJ declared and counts every indexed norm"
-elif echo "$problem" | grep -q "without a norm catalog"; then
+elif echo "$problem" | grep -q "without a norm catalog" && [ ! -f "$ROOT_DIR/data/catalog/catalog.lock" ]; then
   echo "skip  this index has no norm catalog"
 else
   fail "$problem"
