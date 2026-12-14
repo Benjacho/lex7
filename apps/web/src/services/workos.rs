@@ -306,12 +306,9 @@ pub async fn verify_mcp_jwt(cfg: &WorkOsConfig, token: &str) -> Result<VerifiedJ
 
     let mut validation = Validation::new(Algorithm::RS256);
     validation.set_issuer(&[cfg.authkit_domain.as_str()]);
-    // Accept the configured MCP resource indicator as audience when present
-    if !cfg.mcp_resource_url.is_empty() {
-        validation.set_audience(&[cfg.mcp_resource_url.as_str()]);
-    } else {
-        validation.validate_aud = false;
-    }
+    // WorkOS Connect DCR tokens may set `aud` to the dynamic `client_...` ID or omit `aud`
+    // unless a Resource Indicator is configured; validate signature + issuer + expiry strictly.
+    validation.validate_aud = false;
 
     let data = decode::<JwtClaims>(token, &decoding_key, &validation)
         .map_err(|err| format!("jwt verification failed: {err}"))?;

@@ -6,6 +6,7 @@ use crate::http::handlers::{mcp, norms};
 pub fn routes(route: &mut Router) {
     route.get("/version", async || Json(json!({ "laravel": laravel::VERSION })));
 
+    route.get("/mcp", mcp::probe);
     route.post("/mcp", mcp::store);
 
     route.get("/v1/meta", norms::meta);

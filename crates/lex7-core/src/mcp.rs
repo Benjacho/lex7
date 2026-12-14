@@ -166,10 +166,18 @@ pub fn handle_request_with_trace(store: &LexStore, req: &Value) -> (Option<Value
 }
 
 pub fn tool_definitions() -> Value {
+    let readonly = json!({
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+    });
     json!([
         {
             "name": "resolve_norm",
+            "title": "Resolve Peruvian Legal Norm",
             "description": "Resolve a fuzzy Peruvian legal norm name or identifier (e.g. 'LPAG', 'Ley del IGV', 'Ley 32069', 'Código Civil', 'D.S. 055-99-EF') to its canonical SPIJ ID, status (in_force/repealed), replacement norm, and whether the index is complete.",
+            "annotations": readonly,
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -181,7 +189,9 @@ pub fn tool_definitions() -> Value {
         },
         {
             "name": "get_article",
+            "title": "Get Official SPIJ Article & Findings",
             "description": "Verify whether a specific article of a Peruvian norm is in_force, repealed, missing, or unverifiable against the official MINJUSDH SPIJ snapshot, return its verbatim official text, and include any machine-checked Lean 4 statutory findings/theorems (with exact GitHub line links) attached to that article.",
+            "annotations": readonly,
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -193,7 +203,9 @@ pub fn tool_definitions() -> Value {
         },
         {
             "name": "search_articles",
+            "title": "Search Peruvian Statutes (SPIJ)",
             "description": "Full-text SQLite FTS5 search over indexed Peruvian statutory articles and titles.",
+            "annotations": readonly,
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -206,7 +218,9 @@ pub fn tool_definitions() -> Value {
         },
         {
             "name": "verify_citations",
+            "title": "Audit Peruvian Legal Citations",
             "description": "Deterministically audit Peruvian statutory citations, repealed laws, and extinct public agencies (OSCE, CNM, CONASEV, PROMUDEH, etc.) inside any legal brief, draft, or LLM output.",
+            "annotations": readonly,
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -217,7 +231,9 @@ pub fn tool_definitions() -> Value {
         },
         {
             "name": "query_congreso",
+            "title": "Query Peruvian Congress Bills (2026-2031)",
             "description": "Search 2026-2031 bicameral Peruvian Congress bills (SPLey) and verbatim-verified constitutional/statutory collisions that web search cannot reliably read.",
+            "annotations": readonly,
             "inputSchema": {
                 "type": "object",
                 "properties": {

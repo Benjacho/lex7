@@ -36,15 +36,11 @@ export default function Dashboard({
     const status = page.props.status ?? null;
 
     const [copiedUrl, setCopiedUrl] = useState(false);
-    const [copiedClaude, setCopiedClaude] = useState(false);
     const [copiedChatGpt, setCopiedChatGpt] = useState(false);
     const [copiedKey, setCopiedKey] = useState(false);
     const [showNewOrg, setShowNewOrg] = useState(false);
 
-    const handleOpenClaude = async () => {
-        await copyText(mcpUrl, setCopiedClaude);
-        window.open('https://claude.ai/settings/connectors', '_blank', 'noopener,noreferrer');
-    };
+    const claudeDeepLink = `https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=lex7&connectorUrl=${encodeURIComponent(mcpUrl)}`;
 
     const handleOpenChatGpt = async () => {
         await copyText(mcpUrl, setCopiedChatGpt);
@@ -232,18 +228,15 @@ export default function Dashboard({
                             </div>
 
                             <div className="mt-5 flex flex-wrap items-center gap-2.5">
-                                <button
-                                    type="button"
-                                    onClick={handleOpenClaude}
+                                <a
+                                    href={claudeDeepLink}
+                                    target="_blank"
+                                    rel="noreferrer"
                                     className="inline-flex items-center gap-2 rounded bg-[#0F0E0D] px-4 py-2.5 text-xs font-medium text-[#FAFAF9] transition-colors hover:bg-[#2A2825]"
                                 >
-                                    <span>
-                                        {copiedClaude
-                                            ? 'URL copiada · pega en Add custom connector'
-                                            : 'Conectar en Claude'}
-                                    </span>
+                                    <span>Conectar en Claude</span>
                                     <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={1.6} />
-                                </button>
+                                </a>
 
                                 <button
                                     type="button"
@@ -278,13 +271,10 @@ export default function Dashboard({
                             </div>
 
                             <p className="mt-3 text-[11px] leading-relaxed text-[#7A766E]">
-                                Al hacer clic copiamos la URL y abrimos Conectores: elige{' '}
-                                <span className="font-medium text-[#0F0E0D]">
-                                    Add custom connector
-                                </span>{' '}
-                                (Claude) o{' '}
-                                <span className="font-medium text-[#0F0E0D]">Nuevo servidor</span>{' '}
-                                (ChatGPT), pega la URL y autoriza con Google.
+                                <span className="font-medium text-[#0F0E0D]">Claude</span> abre el
+                                diálogo prellenado con un clic (sincroniza web y desktop). En{' '}
+                                <span className="font-medium text-[#0F0E0D]">ChatGPT</span>{' '}
+                                copiamos la URL automáticamente para pegarla en Conectores.
                             </p>
                         </div>
 

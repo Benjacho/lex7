@@ -118,6 +118,15 @@ fn unauthorized_mcp_response(cfg: &workos::WorkOsConfig) -> Response {
     resp
 }
 
+/// MCP Streamable HTTP `GET /api/mcp` probe: enforces OAuth 2.1 `401 + WWW-Authenticate`
+/// when auth is required, and returns `405` (no server-initiated SSE stream) once authenticated.
+pub async fn probe(request: Request) -> laravel::Result<Response> {
+    if let Err(resp) = authenticate_mcp(&request).await {
+        return Ok(resp);
+    }
+    Ok(StatusCode::METHOD_NOT_ALLOWED.into_response())
+}
+
 pub async fn store(request: Request) -> laravel::Result<Response> {
     let caller = match authenticate_mcp(&request).await {
         Ok(c) => c,
