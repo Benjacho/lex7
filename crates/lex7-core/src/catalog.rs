@@ -22,12 +22,14 @@ use rusqlite::{Transaction, params};
 use serde_json::Value;
 
 use crate::model::{
-    CatalogInfo, CatalogNorm, CitedCoverage, CoverageReport, KindCoverage, MissingNorm,
+    CatalogInfo, CatalogNorm, CitedCoverage, CoverageReport, KindCoverage, MissingNorm, TextsInfo,
 };
 use crate::store::{LexStore, SPIJ_BASE, normalize_text};
 
 /// Text indexed and checked by leyes-pe.
 pub const LEVEL_VERIFIED: u8 = 3;
+/// Text read from SPIJ with the leyes-pe reader; nothing else of leyes-pe ran on it.
+pub const LEVEL_TEXT: u8 = 2;
 /// Known to exist, nothing else.
 pub const LEVEL_LISTED: u8 = 0;
 
@@ -387,6 +389,11 @@ pub(crate) fn ingest_catalog(tx: &Transaction<'_>, dir: &Path) -> Result<()> {
          WHERE spij_id IN (SELECT spij_id FROM laws)",
         params![LEVEL_VERIFIED],
     )?;
+    tx.execute(
+        "UPDATE norms SET level = ?1
+         WHERE law_id IN (SELECT law_id FROM read_norms WHERE extends = 0)",
+        params![LEVEL_TEXT],
+    )?;
     let unlisted: Vec<(String, String, String, String)> = tx
         .prepare(
             "SELECT id, spij_id, title, status FROM laws
@@ -660,7 +667,7 @@ impl LexStore {
                  FROM norms n LEFT JOIN catalog_kinds k ON k.kind = n.kind AND k.fund = n.fund
                  GROUP BY n.kind, n.fund ORDER BY n.kind, n.fund DESC",
             )?
-            .query_map(params![LEVEL_VERIFIED], |r| {
+            .query_map(params![LEVEL_TEXT], |r| {
                 Ok(KindCoverage {
                     kind: r.get(0)?,
                     fund: r.get(1)?,
@@ -674,8 +681,25 @@ impl LexStore {
         let cataloged = kinds.iter().map(|k| k.cataloged).sum();
         let with_text = kinds.iter().map(|k| k.with_text).sum();
 
+        let count = |sql: &str| -> usize {
+            self.conn
+                .query_row(sql, [], |r| r.get::<_, i64>(0))
+                .map_or(0, |n| n as usize)
+        };
+        let texts = meta("texts_sha256").map(|sha256| TextsInfo {
+            fetched_at: meta("texts_fetched_at").unwrap_or_default(),
+            sha256,
+            articles: count(
+                "SELECT count(*) FROM read_articles r
+                 JOIN articles a ON a.law_id = r.law_id AND a.art_num = r.art_num",
+            ),
+            norms: count("SELECT count(*) FROM read_norms WHERE extends = 0"),
+            extended_norms: count("SELECT count(*) FROM read_norms WHERE extends = 1"),
+        });
+
         Ok(CoverageReport {
             catalog,
+            texts,
             cataloged,
             with_text,
             kinds,
@@ -717,7 +741,7 @@ impl LexStore {
                 _ => None,
             };
             match found {
-                Some(norm) if norm.level >= LEVEL_VERIFIED => {
+                Some(norm) if norm.level >= LEVEL_TEXT => {
                     report.with_text += 1;
                     report.citing_articles_with_text += citing;
                 }

@@ -71,6 +71,10 @@ pub struct RefCheckResult {
     pub text: Option<String>,
     pub findings: Vec<ArticleFinding>,
     pub explanation: String,
+    /// `read` when the article was read from SPIJ without leyes-pe's checks; absent when
+    /// leyes-pe verified it. `spij_id` and `spij_url` are then the document it was read from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text_level: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -112,6 +116,9 @@ pub struct VerifiedCitation {
     /// read it from the text and the list left it out.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
+    /// `read` when the article was read from SPIJ without leyes-pe's checks.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text_level: Option<String>,
 }
 
 /// A citation as the caller read it from a text.
@@ -172,6 +179,19 @@ pub struct CatalogInfo {
     pub norms: usize,
 }
 
+/// The texts read from SPIJ that an index was built with.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TextsInfo {
+    pub fetched_at: String,
+    pub sha256: String,
+    /// Articles read from SPIJ without leyes-pe's checks.
+    pub articles: usize,
+    /// Norms whose whole text is read, not verified.
+    pub norms: usize,
+    /// Norms of leyes-pe with some articles read from another document.
+    pub extended_norms: usize,
+}
+
 /// One kind of norm in one of SPIJ's two sets.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct KindCoverage {
@@ -215,7 +235,10 @@ pub struct CitedCoverage {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CoverageReport {
     pub catalog: Option<CatalogInfo>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub texts: Option<TextsInfo>,
     pub cataloged: usize,
+    /// Norms with text: the ones leyes-pe verified plus the ones only read.
     pub with_text: usize,
     pub kinds: Vec<KindCoverage>,
     pub cited: CitedCoverage,

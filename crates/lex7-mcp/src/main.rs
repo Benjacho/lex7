@@ -34,7 +34,7 @@ fn print_usage() {
     eprintln!(
         "lex7-mcp {} — Context7 for Peruvian Law (powered by leyes-pe)\n\n\
          USAGE:\n\
-           lex7-mcp ingest   --snapshot <DIR> --out <DB> [--articles <JSONL>] [--catalog <DIR>]\n\
+           lex7-mcp ingest   --snapshot <DIR> --out <DB> [--articles <JSONL>] [--catalog <DIR>] [--texts <DIR>]\n\
            lex7-mcp serve    --db <DB>\n\
            lex7-mcp ref      --db <DB> <LAW> <ARTICLE>\n\
            lex7-mcp verify   --db <DB> [--citations <JSON>] <FILE|->\n\
@@ -73,7 +73,15 @@ fn cmd_ingest(args: &[String]) -> Result<()> {
     let articles = flag_value(args, "--articles").map(PathBuf::from);
     let catalog = flag_value(args, "--catalog").map(PathBuf::from);
 
-    let meta = LexStore::ingest_with_catalog(&snapshot, articles.as_deref(), catalog.as_deref(), &out)?;
+    let texts = flag_value(args, "--texts").map(PathBuf::from);
+
+    let meta = LexStore::ingest_with_texts(
+        &snapshot,
+        articles.as_deref(),
+        catalog.as_deref(),
+        texts.as_deref(),
+        &out,
+    )?;
     println!("{}", serde_json::to_string_pretty(&meta)?);
     Ok(())
 }
@@ -211,6 +219,12 @@ fn cmd_coverage(args: &[String]) -> Result<()> {
         let laws = store.meta()?.laws_count;
         if report.with_text != laws {
             problems.push(format!("{laws} norms have text, the catalog counts {}", report.with_text));
+        }
+        if let Some(texts) = &report.texts {
+            let declared: usize = store.meta_value("texts_articles").and_then(|n| n.parse().ok()).unwrap_or(0);
+            if texts.articles != declared {
+                problems.push(format!("the texts declare {declared} articles, the index holds {}", texts.articles));
+            }
         }
         if !problems.is_empty() {
             bail!("norm catalog is incomplete: {}", problems.join("; "));

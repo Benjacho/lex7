@@ -13,7 +13,8 @@ async fn the_api_reports_which_index_it_serves(app: Application) {
     app.get("/api/v1/meta")
         .await
         .assert_ok()
-        .assert_json_path("laws_count", 85)
+        // 85 norms come from leyes-pe; an index with texts read from SPIJ holds more.
+        .assert_json_path_where("laws_count", |laws: u64| laws >= 85)
         .assert_json_path_where("index_tag", |tag: String| tag.starts_with("index-"));
 }
 

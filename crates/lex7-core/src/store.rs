@@ -101,6 +101,18 @@ impl LexStore {
         catalog_dir: Option<&Path>,
         out_db: impl AsRef<Path>,
     ) -> Result<SnapshotMeta> {
+        Self::ingest_with_texts(snapshot_dir, articles_jsonl, catalog_dir, None, out_db)
+    }
+
+    /// `ingest_with_catalog`, plus the text read from SPIJ for norms leyes-pe does not hold (the
+    /// directory `scripts/spij-texts.py` writes).
+    pub fn ingest_with_texts(
+        snapshot_dir: impl AsRef<Path>,
+        articles_jsonl: Option<&Path>,
+        catalog_dir: Option<&Path>,
+        texts_dir: Option<&Path>,
+        out_db: impl AsRef<Path>,
+    ) -> Result<SnapshotMeta> {
         let snapshot_dir = snapshot_dir.as_ref();
         let out_db = out_db.as_ref();
         if let Some(parent) = out_db.parent() {
@@ -115,7 +127,7 @@ impl LexStore {
 
         let lint_raw = fs::read_to_string(snapshot_dir.join("lint-index.json"))
             .context("missing lint-index.json in snapshot_dir")?;
-        let lint: Value = serde_json::from_str(&lint_raw)?;
+        let mut lint: Value = serde_json::from_str(&lint_raw)?;
 
         let congreso_raw = fs::read_to_string(snapshot_dir.join("congreso.json"))
             .context("missing congreso.json in snapshot_dir")?;
@@ -141,6 +153,11 @@ impl LexStore {
                 }
             }
         }
+
+        let texts = match texts_dir {
+            Some(dir) => Some(crate::texts::apply(dir, &mut lint, &mut verbatim_map)?),
+            None => None,
+        };
 
         let tx = conn.transaction()?;
 
@@ -423,6 +440,9 @@ impl LexStore {
         // Load Lean 4 theorem source locations & article-level findings (automated + deep_read + hierarchy)
         ingest_article_findings(&tx, snapshot_dir)?;
 
+        if let Some(texts) = &texts {
+            crate::texts::record(&tx, texts)?;
+        }
         if let Some(dir) = catalog_dir {
             crate::catalog::ingest_catalog(&tx, dir)?;
         }
@@ -614,6 +634,16 @@ impl LexStore {
     /// Verify an article reference against the SPIJ snapshot (4-state: in_force, repealed,
     /// missing, unverifiable) and return verbatim text when present.
     pub fn get_article(&self, law_query: &str, art_query: &str) -> Result<RefCheckResult> {
+        let mut result = self.article_in_index(law_query, art_query)?;
+        if let Some(spij_id) = self.read_from(&result.law_id, &result.article) {
+            result.spij_url = Self::spij_url_of(&spij_id);
+            result.spij_id = spij_id;
+            result.text_level = Some(crate::texts::TEXT_LEVEL_READ.to_string());
+        }
+        Ok(result)
+    }
+
+    fn article_in_index(&self, law_query: &str, art_query: &str) -> Result<RefCheckResult> {
         let matches = self.resolve_norm(law_query, 1)?;
         let law = matches
             .into_iter()
@@ -660,6 +690,7 @@ impl LexStore {
                     .filter(|r| !r.2.is_empty())
                     .map(|r| r.2.clone()),
                 findings,
+                text_level: None,
                 explanation: format!("La norma {} figura como derogada en el SPIJ.{repl}", law.title),
             });
         }
@@ -682,6 +713,7 @@ impl LexStore {
                     heading: Some(heading),
                     text: text_opt,
                     findings,
+                    text_level: None,
                     explanation: format!(
                         "El art. {art_key} de {} figura como DEROGADO en el texto consolidado del SPIJ.",
                         law.title
@@ -703,6 +735,7 @@ impl LexStore {
                 heading: Some(heading),
                 text: text_opt,
                 findings,
+                text_level: None,
                 explanation: format!(
                     "El art. {art_key} de {} existe y está VIGENTE en el texto consolidado del SPIJ.",
                     law.title
@@ -733,6 +766,7 @@ impl LexStore {
                     heading: None,
                     text: None,
                     findings,
+                    text_level: None,
                     explanation: format!(
                         "El art. {roman} del Título Preliminar NO existe en {} (su Título Preliminar llega hasta el art. {tp_max}).",
                         law.title
@@ -758,6 +792,7 @@ impl LexStore {
                 heading: None,
                 text: None,
                 findings,
+                text_level: None,
                 explanation: format!(
                     "El índice SPIJ de {} es parcial; no se puede probar inexistencia sin consultar el texto oficial.",
                     law.title
@@ -786,6 +821,7 @@ impl LexStore {
                 heading: None,
                 text: None,
                 findings,
+                text_level: None,
                 explanation: format!(
                     "El art. {art_key} NO existe en {} (el texto consolidado del SPIJ termina en el art. {}).",
                     law.title, law.max_num
@@ -808,6 +844,7 @@ impl LexStore {
             heading: None,
             text: None,
             findings,
+            text_level: None,
             explanation: format!(
                 "No registrado en el snapshot del SPIJ para {} (puede ser un sufijo nuevo o título preliminar).",
                 law.title
@@ -974,6 +1011,7 @@ impl LexStore {
                     article: res.article.clone(),
                     status: res.status.clone(),
                     quote: full_match.to_string(),
+                    text_level: res.text_level.clone(),
                     spij_url: res.spij_url.clone(),
                     heading: if extended { res.heading.clone() } else { None },
                     source: None,
@@ -1009,6 +1047,7 @@ impl LexStore {
                             article: res.article.clone(),
                             status: res.status.clone(),
                             quote: quote.clone(),
+                            text_level: res.text_level.clone(),
                             spij_url: res.spij_url.clone(),
                             heading: res.heading.clone(),
                             source: None,
@@ -1217,6 +1256,7 @@ impl LexStore {
                 article: res.article,
                 status: res.status,
                 quote: label,
+                text_level: res.text_level.clone(),
                 spij_url: res.spij_url,
                 heading: res.heading,
                 source: Some("list".to_string()),
@@ -1913,6 +1953,20 @@ CREATE VIRTUAL TABLE articles_fts USING fts5(
     heading,
     body,
     tokenize='unicode61 remove_diacritics 2'
+);
+
+-- Norms and articles whose text was read from SPIJ without leyes-pe's checks.
+CREATE TABLE read_norms (
+    law_id TEXT PRIMARY KEY,
+    extends INTEGER NOT NULL,
+    why TEXT NOT NULL
+);
+
+CREATE TABLE read_articles (
+    law_id TEXT NOT NULL,
+    art_num TEXT NOT NULL,
+    spij_id TEXT NOT NULL,
+    PRIMARY KEY (law_id, art_num)
 );
 
 CREATE TABLE repealed_laws (
