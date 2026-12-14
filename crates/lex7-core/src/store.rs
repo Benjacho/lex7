@@ -1928,10 +1928,14 @@ CREATE TABLE norms (
     issuer TEXT NOT NULL,
     fund TEXT NOT NULL,
     level INTEGER NOT NULL,
-    law_id TEXT
+    law_id TEXT,
+    -- The numbering the norm belongs to and its place in it; NULL when its number carries none.
+    series TEXT,
+    seq INTEGER
 );
 
 CREATE INDEX idx_norms_number ON norms (number_key);
+CREATE INDEX idx_norms_series ON norms (series, seq);
 
 -- The kinds the catalog walked in full, with the count SPIJ declared for each.
 CREATE TABLE catalog_kinds (
