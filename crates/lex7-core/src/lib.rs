@@ -3,6 +3,7 @@ pub mod catalog;
 pub mod mcp;
 pub mod model;
 pub mod store;
+pub mod texts;
 
 pub use model::*;
 pub use catalog::CatalogLookup;
@@ -554,6 +555,125 @@ mod tests {
     /// to know where it ends: leyes up to 33500, decretos legislativos up to 1700 (1300 is
     /// missing), and the decretos supremos 1 to 20 of MIDIS in 2019 and in 2026. Of IN it lists
     /// 20 for 2019 that stop in May, and of MC only 3.
+    /// Texts as `scripts/spij-texts.py` writes them: a norm leyes-pe lacks, the second document
+    /// of the Código Penal, and two articles of the Código Civil read again.
+    fn write_texts(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("lex7_texts_{tag}_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let article = |law: &str, art: &str, status: &str, spij: &str| {
+            json!({"law_id": law, "art": art, "status": status, "spij_id": spij,
+                   "heading": format!("Artículo {art}.- Leído"), "text": format!("Artículo {art}.- Texto leído de {spij}.")})
+        };
+        let mut rows = vec![article("LEY-30933", "TP-I", "in_force", "H1233998")];
+        rows.extend((1..=5).map(|n| article("LEY-30933", &n.to_string(), if n == 3 { "repealed" } else { "in_force" }, "H1233998")));
+        rows.extend(["201", "202", "317", "401-A"].map(|art| article("DL-635", art, "in_force", "H1373649")));
+        rows.push(article("DL-635", "262", "repealed", "H1373649"));
+        rows.extend(["659", "659-F"].map(|art| article("DL-295", art, "in_force", "H682684")));
+        let body: String = rows.iter().map(|row| format!("{row}\n")).collect();
+        std::fs::write(dir.join("spij-texts.jsonl"), body).unwrap();
+        let manifest = json!({
+            "fetched_at": "2026-12-14",
+            "articles_sha256": "fixture",
+            "articles": rows.len(),
+            "norms": [
+                {"id": "LEY-30933", "spij_id": "H1233998", "kind": "LEY", "number": "30933", "extends": false, "last": 5,
+                 "title": "Ley de desalojo con intervención notarial (Ley N.° 30933)", "short": "Ley de desalojo notarial",
+                 "aliases": ["Ley de desalojo con intervención notarial", "Ley 30933"], "why": "",
+                 "documents": [{"spij_id": "H1233998", "read": 6}]},
+                {"id": "DL-635", "extends": true, "last": 452, "why": "second document",
+                 "documents": [{"spij_id": "H1373649", "from": 201, "read": 5}]},
+                {"id": "DL-295", "extends": true, "why": "read again",
+                 "documents": [{"spij_id": "H682684", "articles": ["659", "659-F"], "read": 2}]},
+            ],
+        });
+        std::fs::write(dir.join("spij-texts.manifest.json"), manifest.to_string()).unwrap();
+        dir
+    }
+
+    fn snapshot_dir() -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../data/snapshots/leyes-pe-v0.3.0")
+    }
+
+    #[test]
+    fn texts_add_norms_and_replace_only_what_their_documents_stand_for() {
+        let (base, base_path) = build_test_store("texts_base");
+        let texts = write_texts("plain");
+        let db_path = std::env::temp_dir().join(format!("lex7_test_texts_{}.sqlite", std::process::id()));
+        let meta = LexStore::ingest_with_texts(snapshot_dir(), None, None, Some(&texts), &db_path).expect("ingest with texts");
+        let store = LexStore::open(&db_path).unwrap();
+        assert_eq!(meta.laws_count, 86);
+
+        // A norm leyes-pe lacks: its articles answer like any other, and say they were only read.
+        let read = store.get_article("Ley 30933", "2").unwrap();
+        assert_eq!((read.law_id.as_str(), read.status), ("LEY-30933", ArticleStatus::InForce));
+        assert_eq!(read.text_level.as_deref(), Some("read"));
+        assert!(read.text.as_deref().unwrap().contains("Texto leído de H1233998"));
+        assert_eq!(store.get_article("Ley de desalojo con intervención notarial", "3").unwrap().status, ArticleStatus::Repealed);
+        assert_eq!(store.get_article("Ley 30933", "TP-I").unwrap().status, ArticleStatus::InForce);
+        // It read whole, so an article past its last one does not exist.
+        assert_eq!(store.get_article("Ley 30933", "9").unwrap().status, ArticleStatus::Missing);
+
+        // The Código Penal: what leyes-pe held above article 200 came from the wrong document.
+        assert_eq!(base.get_article("Código Penal", "203").unwrap().status, ArticleStatus::InForce);
+        assert_ne!(store.get_article("Código Penal", "203").unwrap().status, ArticleStatus::InForce);
+        let second = store.get_article("Código Penal", "317").unwrap();
+        assert_eq!((second.status, second.text_level.as_deref()), (ArticleStatus::InForce, Some("read")));
+        assert_eq!(second.spij_id, "H1373649");
+        assert!(second.spij_url.ends_with("H1373649"));
+        assert_eq!(second.max_num, 452);
+        assert_eq!(store.get_article("Código Penal", "262").unwrap().status, ArticleStatus::Repealed);
+        assert_eq!(store.get_article("Código Penal", "401-A").unwrap().status, ArticleStatus::InForce);
+        // Below 201 nothing changes, and the answer does not mention a level at all.
+        let first = store.get_article("Código Penal", "100").unwrap();
+        let before = base.get_article("Código Penal", "100").unwrap();
+        assert_eq!(serde_json::to_value(&first).unwrap(), {
+            let mut expected = serde_json::to_value(&before).unwrap();
+            expected["max_num"] = json!(452);
+            expected
+        });
+        assert!(serde_json::to_value(&first).unwrap().get("text_level").is_none());
+
+        // Two articles read again: only those two change.
+        assert_eq!(store.get_article("Código Civil", "659-F").unwrap().text_level.as_deref(), Some("read"));
+        assert!(store.get_article("Código Civil", "659").unwrap().text.unwrap().contains("Texto leído de H682684"));
+        assert_eq!(
+            serde_json::to_value(store.get_article("Código Civil", "658").unwrap()).unwrap(),
+            serde_json::to_value(base.get_article("Código Civil", "658").unwrap()).unwrap()
+        );
+        // A citation checked against read text says so.
+        let report = store.verify_citations("Según el artículo 2 de la Ley 30933 y el artículo 1969 del Código Civil.").unwrap();
+        let level = |law: &str| report.verified_citations.iter().find(|c| c.law_id == law).map(|c| c.text_level.clone());
+        assert_eq!(level("LEY-30933"), Some(Some("read".to_string())));
+        assert_eq!(level("DL-295"), Some(None));
+
+        let _ = std::fs::remove_dir_all(texts);
+        let _ = std::fs::remove_file(db_path);
+        let _ = std::fs::remove_file(base_path);
+    }
+
+    #[test]
+    fn texts_that_do_not_fit_the_snapshot_are_refused() {
+        let out = std::env::temp_dir().join(format!("lex7_test_texts_bad_{}.sqlite", std::process::id()));
+        let rewrite = |tag: &str, edit: &dyn Fn(&mut serde_json::Value)| {
+            let dir = write_texts(tag);
+            let path = dir.join("spij-texts.manifest.json");
+            let mut manifest: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+            edit(&mut manifest);
+            std::fs::write(&path, manifest.to_string()).unwrap();
+            let result = LexStore::ingest_with_texts(snapshot_dir(), None, None, Some(&dir), &out);
+            let _ = std::fs::remove_dir_all(dir);
+            result.err().map(|err| err.to_string()).unwrap_or_default()
+        };
+        // A norm leyes-pe already holds cannot be added whole, and one it lacks cannot be extended.
+        assert!(rewrite("adds", &|m| m["norms"][1]["extends"] = json!(false)).contains("which the leyes-pe snapshot holds"));
+        assert!(rewrite("extends", &|m| m["norms"][0]["extends"] = json!(true)).contains("which the leyes-pe snapshot lacks"));
+        // The file must hold what the manifest declares.
+        assert!(rewrite("count", &|m| m["articles"] = json!(99)).contains("declares 99 articles"));
+        // An article outside what its document stands for would silently replace a verified one.
+        assert!(rewrite("range", &|m| m["norms"][2]["documents"][0]["articles"] = json!(["659"])).contains("659-F"));
+        let _ = std::fs::remove_file(out);
+    }
+
     fn build_cataloged_store(tag: &str, kinds: &[&str]) -> (LexStore, PathBuf, usize) {
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).parent().unwrap().parent().unwrap().to_path_buf();
         let snap = root.join("data/snapshots/leyes-pe-v0.3.0");
