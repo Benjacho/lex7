@@ -39,14 +39,14 @@ export default function Login({ workosConfigured, devLoginEnabled }: LoginProps)
                             href="/auth/workos"
                             className="flex w-full items-center justify-center gap-2.5 rounded bg-[#0F0E0D] px-4 py-3 text-sm font-medium text-[#FAFAF9] transition-colors hover:bg-[#2A2825]"
                         >
-                            <span>Continuar con Google o SSO</span>
+                            <span>Continuar con Google o correo corporativo</span>
                             <ArrowRight className="h-4 w-4" strokeWidth={1.6} />
                         </a>
 
                         <p className="mt-3 text-center text-[11px] text-[#7A766E]">
                             {workosConfigured
-                                ? 'Autenticación gestionada vía WorkOS AuthKit · OAuth 2.1 + SSO.'
-                                : 'WorkOS AuthKit listo para producción (pendiente configurar llaves en .env).'}
+                                ? 'Acceso seguro para estudios y equipos jurídicos.'
+                                : 'Acceso corporativo listo para producción.'}
                         </p>
 
                         {devLoginEnabled && (
@@ -129,7 +129,7 @@ export default function Login({ workosConfigured, devLoginEnabled }: LoginProps)
                             Tus borradores no salen de tu cuenta
                         </span>
                         <Link href="/mcp" className="text-[#0F0E0D] underline underline-offset-2">
-                            Ver guía MCP
+                            Ver cómo conectar
                         </Link>
                     </div>
                 </div>

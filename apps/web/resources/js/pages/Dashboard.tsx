@@ -46,8 +46,8 @@ const TOOL_LABELS: Record<string, string> = {
 
 const SOURCE_LABELS: Record<string, string> = {
     workos_jwt: 'Claude / ChatGPT',
-    api_key: 'API Key',
-    public: 'Público',
+    api_key: 'Integración privada',
+    public: 'Consulta directa',
 };
 
 function formatRelativeTime(iso?: string | null): string {
@@ -126,10 +126,10 @@ export default function Dashboard({
                             <span className="inline-flex items-center gap-1.5 rounded-full bg-[#EFECE6] px-2.5 py-0.5 font-mono text-[10px] text-[#2E2C29]">
                                 <span className="h-1.5 w-1.5 rounded-full bg-[#1F5E3B]" />
                                 {workosConfigured
-                                    ? 'OAuth 2.1 activo'
+                                    ? 'Conexión segura activa'
                                     : mcpAuthRequired
-                                      ? 'Auth estricto'
-                                      : 'Modo local'}
+                                      ? 'Acceso protegido'
+                                      : 'Entorno de pruebas'}
                             </span>
                         </div>
                         <h1 className="mt-2 font-serif text-[36px] leading-[1.06] tracking-[-0.025em] text-[#0F0E0D] md:text-[42px]">
@@ -269,13 +269,13 @@ export default function Dashboard({
                             </span>
                         </div>
                         <p className="mt-2.5 text-[11px] text-[#7A766E]">
-                            Consultas normativas vía MCP
+                            Normas y citas contrastadas
                         </p>
                     </div>
 
                     <div className="bg-white p-6">
                         <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#7A766E]">
-                            Tasa de respuesta válida
+                            Cobertura verificada
                         </p>
                         <div className="mt-3 flex items-baseline justify-between gap-2">
                             <span className="font-serif text-[40px] leading-none tracking-[-0.02em] text-[#0F0E0D]">
@@ -283,47 +283,49 @@ export default function Dashboard({
                             </span>
                             <span className="font-mono text-[10px] text-[#1F5E3B]">
                                 {metrics.failed_calls === 0
-                                    ? '0 errores'
-                                    : `${metrics.failed_calls} fallos`}
+                                    ? 'Sin incidencias'
+                                    : `${metrics.failed_calls} incidencias`}
                             </span>
                         </div>
                         <p className="mt-2.5 text-[11px] text-[#7A766E]">
-                            SPIJ consolidado + Congreso
+                            SPIJ consolidado y Congreso
                         </p>
                     </div>
 
                     <div className="bg-white p-6">
                         <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#7A766E]">
-                            Latencia mediana (p50)
+                            Tiempo de respuesta
                         </p>
                         <div className="mt-3 flex items-baseline justify-between gap-2">
                             <span className="font-serif text-[40px] leading-none tracking-[-0.02em] text-[#0F0E0D]">
                                 {metrics.total_calls > 0 ? `${metrics.p50_latency_ms} ms` : '—'}
                             </span>
                             <span className="font-mono text-[10px] text-[#7A766E]">
-                                {metrics.total_calls > 0 ? `p95 · ${metrics.p95_latency_ms} ms` : ''}
+                                {metrics.total_calls > 0
+                                    ? `máx. habitual · ${metrics.p95_latency_ms} ms`
+                                    : ''}
                             </span>
                         </div>
                         <p className="mt-2.5 text-[11px] text-[#7A766E]">
-                            Motor SQLite FTS5 en Rust
+                            Consulta instantánea sobre SPIJ
                         </p>
                     </div>
 
                     <div className="bg-white p-6">
                         <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#7A766E]">
-                            Equipo y credenciales
+                            Equipo del estudio
                         </p>
                         <div className="mt-3 flex items-baseline justify-between gap-2">
                             <span className="font-serif text-[40px] leading-none tracking-[-0.02em] text-[#0F0E0D]">
                                 {members.length}
                             </span>
                             <span className="font-mono text-[10px] text-[#5C5952]">
-                                {apiKeys.length} {apiKeys.length === 1 ? 'API key' : 'API keys'}
+                                {apiKeys.length}{' '}
+                                {apiKeys.length === 1 ? 'clave activa' : 'claves activas'}
                             </span>
                         </div>
                         <p className="mt-2.5 text-[11px] text-[#7A766E]">
-                            {members.length === 1 ? 'Miembro activo' : 'Miembros activos'} en el
-                            estudio
+                            {members.length === 1 ? 'Abogado conectado' : 'Miembros conectados'}
                         </p>
                     </div>
                 </div>
@@ -335,7 +337,7 @@ export default function Dashboard({
                         <div className="mb-5 flex flex-wrap items-baseline justify-between gap-2">
                             <div>
                                 <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#7A766E]">
-                                    Volumen diario · últimos 14 días
+                                    Actividad · últimos 14 días
                                 </p>
                                 <h2 className="mt-1 font-serif text-2xl text-[#0F0E0D]">
                                     Verificaciones del estudio
@@ -372,10 +374,10 @@ export default function Dashboard({
                     <div className="flex flex-col justify-between gap-6 rounded border border-[#E5E3DF] bg-white p-6 lg:col-span-5">
                         <div>
                             <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#7A766E]">
-                                Distribución por operación
+                                Tipo de consultas
                             </p>
                             <h2 className="mt-1 font-serif text-2xl text-[#0F0E0D]">
-                                Qué consulta tu equipo
+                                Qué verifica tu equipo
                             </h2>
 
                             {metrics.tool_breakdown.length === 0 ? (
@@ -439,10 +441,10 @@ export default function Dashboard({
                             <div className="flex flex-wrap items-center justify-between gap-2">
                                 <div>
                                     <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#7A766E]">
-                                        Conector remoto · MCP OAuth 2.1
+                                        Integración directa
                                     </p>
                                     <h2 className="mt-1 font-serif text-2xl text-[#0F0E0D]">
-                                        Claude y ChatGPT en 30 segundos
+                                        Conecta Claude y ChatGPT
                                     </h2>
                                 </div>
                             </div>
@@ -503,11 +505,11 @@ export default function Dashboard({
                             <div className="flex items-center gap-2">
                                 <KeyRound className="h-4 w-4 text-[#5C5952]" strokeWidth={1.6} />
                                 <h2 className="font-serif text-2xl text-[#0F0E0D]">
-                                    API Keys del estudio
+                                    Claves de integración
                                 </h2>
                             </div>
                             <p className="mt-1 text-xs text-[#5C5952]">
-                                Para integraciones privadas o scripts internos de{' '}
+                                Para sistemas internos o flujos automatizados de{' '}
                                 <span className="font-medium text-[#0F0E0D]">
                                     {activeOrganization?.name}
                                 </span>
@@ -541,7 +543,7 @@ export default function Dashboard({
                                             disabled={processing}
                                             className="rounded bg-[#0F0E0D] px-4 py-2 text-xs font-medium text-[#FAFAF9] transition-colors hover:bg-[#2A2825] disabled:opacity-50"
                                         >
-                                            {processing ? 'Generando...' : 'Generar API Key'}
+                                            {processing ? 'Generando...' : 'Crear clave'}
                                         </button>
                                     </>
                                 )}
@@ -647,11 +649,11 @@ export default function Dashboard({
                                     />
                                     <div>
                                         <h2 className="font-serif text-xl leading-none text-[#0F0E0D]">
-                                            Registro de auditoría
+                                            Historial de verificaciones
                                         </h2>
                                         <p className="mt-1 text-[11px] text-[#7A766E]">
                                             {recentUsage.length === 0
-                                                ? 'Sin eventos aún'
+                                                ? 'Sin consultas aún'
                                                 : `Últimas ${recentUsage.length} consultas`}
                                         </p>
                                     </div>
