@@ -1,0 +1,5 @@
+# Texts the index is built with: norms leyes-pe lacks, read from SPIJ. scripts/spij-texts.py
+# writes them and spij-texts.manifest.json, which sits beside this file and holds their SHA-256.
+# The articles are a release asset: scripts/build-index.sh downloads and verifies them.
+TEXTS_TAG=texts-2026-12-14
+TEXTS_URL=https://github.com/Benjacho/lex7/releases/download/texts-2026-12-14/spij-texts.jsonl
