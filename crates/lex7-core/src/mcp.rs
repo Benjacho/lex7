@@ -206,7 +206,7 @@ pub fn tool_definitions() -> Value {
         {
             "name": "search_articles",
             "title": "Search Peruvian Statutes (SPIJ)",
-            "description": "Full-text SQLite FTS5 search over indexed Peruvian statutory articles and titles.",
+            "description": "Find Peruvian statutory articles by topic when you do not know the article number. Write the query in Spanish, as keywords or as a plain question; results are ranked by relevance and not every word has to match. Each hit gives the norm, the article number, its heading and a snippet: call get_article for the full official text and whether it is in force. Searches only the norms in the lex7 index (use resolve_norm to check whether a norm is covered); case law is not covered.",
             "annotations": readonly,
             "inputSchema": {
                 "type": "object",

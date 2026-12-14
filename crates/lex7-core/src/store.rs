@@ -1885,13 +1885,15 @@ fn strip_leading_zeros(s: &str) -> String {
     }
 }
 
-fn build_fts_query(q: &str) -> String {
+/// Any word may match; bm25 puts the articles that match more of them first. Requiring every
+/// word returned nothing for questions written as a lawyer would ask them.
+pub(crate) fn build_fts_query(q: &str) -> String {
     normalize_text(q)
         .split_whitespace()
         .filter(|t| t.len() >= 2 && !is_stopword(t))
         .map(|t| format!("\"{t}\"*"))
         .collect::<Vec<_>>()
-        .join(" AND ")
+        .join(" OR ")
 }
 
 fn roman_val(s: &str) -> i32 {

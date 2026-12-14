@@ -968,4 +968,42 @@ mod tests {
         assert_eq!(report.unchecked[0].reason, "norm_not_identified");
         let _ = std::fs::remove_file(db_path);
     }
+
+    #[test]
+    fn search_finds_articles_from_questions_written_in_plain_words() {
+        // Any word may match, stopwords and one-letter tokens are dropped, accents are folded.
+        assert_eq!(
+            crate::store::build_fts_query("¿En qué plazo se apela la sentencia?"),
+            "\"plazo\"* OR \"se\"* OR \"apela\"* OR \"sentencia\"*"
+        );
+        assert_eq!(crate::store::build_fts_query("de la en"), "");
+
+        // The test snapshot carries no article text, so ranking is checked on the built index.
+        let real_db = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap()
+            .parent()
+            .unwrap()
+            .join("data/lex7.sqlite");
+        if !real_db.exists() {
+            return;
+        }
+        let store = LexStore::open(&real_db).unwrap();
+
+        // A lawyer's wording that matches no single article word for word.
+        let hits = store.search_articles("rechazo liminar apelación amparo", None, 5).unwrap();
+        assert_eq!((hits[0].law_id.as_str(), hits[0].art_num.as_str()), ("LEY-31307", "6"));
+
+        let hits = store
+            .search_articles("en qué plazo puedo pedir la anulación del laudo", Some("Ley de Arbitraje"), 5)
+            .unwrap();
+        assert!(hits.iter().all(|h| h.law_id == "DL-1071"));
+        assert!(hits.iter().any(|h| h.art_num == "64"));
+
+        // Exact keywords still rank the article they name first.
+        let hits = store.search_articles("cosa juzgada fraudulenta", None, 3).unwrap();
+        assert_eq!((hits[0].law_id.as_str(), hits[0].art_num.as_str()), ("RM-010-93-JUS", "178"));
+
+        assert!(store.search_articles("de la en", None, 5).unwrap().is_empty());
+    }
 }
