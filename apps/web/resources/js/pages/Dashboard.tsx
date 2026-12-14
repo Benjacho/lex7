@@ -1,9 +1,23 @@
 import { Form, Head, router, usePage } from '@inertiajs/react';
-import { ArrowUpRight, Building2, Check, Copy, KeyRound, Plus, Trash2, Users } from 'lucide-react';
+import {
+    Activity,
+    ArrowUpRight,
+    Building2,
+    Check,
+    ChevronDown,
+    ChevronUp,
+    Copy,
+    KeyRound,
+    Plus,
+    Trash2,
+    Users,
+} from 'lucide-react';
 import { useState } from 'react';
+import { UsageChart, countCallsToday } from '../components/UsageChart';
 import { SiteLayout } from '../layouts/SiteLayout';
 import type {
     ApiKeyItem,
+    DashboardMetrics,
     McpUsageLogItem,
     OrgMember,
     OrganizationSummary,
@@ -14,8 +28,8 @@ interface DashboardProps {
     organizations: OrganizationSummary[];
     members: OrgMember[];
     apiKeys: ApiKeyItem[];
+    metrics: DashboardMetrics;
     recentUsage: McpUsageLogItem[];
-    totalUsageCount?: number;
     newApiKey: string | null;
     mcpUrl: string;
     workosConfigured: boolean;
@@ -23,10 +37,10 @@ interface DashboardProps {
 }
 
 const TOOL_LABELS: Record<string, string> = {
-    get_article: 'Artículo verificado',
+    get_article: 'Verificación de artículos',
     verify_citations: 'Auditoría de citas',
     search_articles: 'Búsqueda normativa',
-    resolve_norm: 'Resolución de norma',
+    resolve_norm: 'Resolución de normas',
     query_congreso: 'Proyectos del Congreso',
 };
 
@@ -54,8 +68,8 @@ export default function Dashboard({
     organizations,
     members,
     apiKeys,
+    metrics,
     recentUsage,
-    totalUsageCount,
     newApiKey,
     mcpUrl,
     workosConfigured,
@@ -68,13 +82,10 @@ export default function Dashboard({
     const [copiedChatGpt, setCopiedChatGpt] = useState(false);
     const [copiedKey, setCopiedKey] = useState(false);
     const [showNewOrg, setShowNewOrg] = useState(false);
+    const [showAuditLog, setShowAuditLog] = useState(false);
 
     const claudeDeepLink = `https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=lex7&connectorUrl=${encodeURIComponent(mcpUrl)}`;
-
-    const handleOpenChatGpt = async () => {
-        await copyText(mcpUrl, setCopiedChatGpt);
-        window.open('https://chatgpt.com/#settings/Connectors', '_blank', 'noopener,noreferrer');
-    };
+    const callsToday = countCallsToday(metrics.timestamps);
 
     const copyText = async (value: string, setter: (v: boolean) => void) => {
         try {
@@ -84,6 +95,11 @@ export default function Dashboard({
         } catch {
             // Clipboard unavailable
         }
+    };
+
+    const handleOpenChatGpt = async () => {
+        await copyText(mcpUrl, setCopiedChatGpt);
+        window.open('https://chatgpt.com/#settings/Connectors', '_blank', 'noopener,noreferrer');
     };
 
     const handleSwitchOrg = (orgId: number) => {
@@ -99,20 +115,26 @@ export default function Dashboard({
         <SiteLayout>
             <Head title="Panel — lex7" />
 
-            <section className="mx-auto max-w-[1280px] px-6 py-12 md:px-10 md:py-16">
+            <section className="mx-auto max-w-[1280px] px-6 py-10 md:px-10 md:py-14">
                 {/* Header + Organization Switcher */}
-                <div className="flex flex-col justify-between gap-6 border-b border-[#E5E3DF] pb-8 md:flex-row md:items-end">
+                <div className="flex flex-col justify-between gap-6 border-b border-[#E5E3DF] pb-7 md:flex-row md:items-end">
                     <div>
-                        <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-[#7A766E]">
-                            Espacio de trabajo · Multitenant
-                        </p>
-                        <h1 className="mt-2 font-serif text-[38px] leading-[1.06] tracking-[-0.025em] text-[#0F0E0D]">
+                        <div className="flex items-center gap-2.5">
+                            <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#7A766E]">
+                                Panel del estudio
+                            </p>
+                            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#EFECE6] px-2.5 py-0.5 font-mono text-[10px] text-[#2E2C29]">
+                                <span className="h-1.5 w-1.5 rounded-full bg-[#1F5E3B]" />
+                                {workosConfigured
+                                    ? 'OAuth 2.1 activo'
+                                    : mcpAuthRequired
+                                      ? 'Auth estricto'
+                                      : 'Modo local'}
+                            </span>
+                        </div>
+                        <h1 className="mt-2 font-serif text-[36px] leading-[1.06] tracking-[-0.025em] text-[#0F0E0D] md:text-[42px]">
                             {activeOrganization?.name ?? 'Tu estudio'}
                         </h1>
-                        <p className="mt-2 text-sm text-[#5C5952]">
-                            Conecta Claude o ChatGPT con un clic, o emite llaves por organización
-                            para tu equipo.
-                        </p>
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
@@ -203,7 +225,7 @@ export default function Dashboard({
                                             htmlFor="org-name"
                                             className="block text-xs font-medium text-[#2E2C29]"
                                         >
-                                            Nombre de la organización o estudio
+                                            Nombre de la organización o área
                                         </label>
                                         <input
                                             id="org-name"
@@ -232,8 +254,184 @@ export default function Dashboard({
                     </div>
                 )}
 
-                {/* Main Grid */}
-                <div className="mt-8 grid gap-6 lg:grid-cols-12">
+                {/* 1. Editorial KPI Strip */}
+                <div className="mt-8 grid gap-px overflow-hidden rounded border border-[#E5E3DF] bg-[#E5E3DF] sm:grid-cols-2 lg:grid-cols-4">
+                    <div className="bg-white p-6">
+                        <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#7A766E]">
+                            Verificaciones totales
+                        </p>
+                        <div className="mt-3 flex items-baseline justify-between gap-2">
+                            <span className="font-serif text-[40px] leading-none tracking-[-0.02em] text-[#0F0E0D]">
+                                {metrics.total_calls.toLocaleString('es-PE')}
+                            </span>
+                            <span className="rounded bg-[#F2F1F0] px-2 py-0.5 font-mono text-[10px] text-[#3A3834]">
+                                +{callsToday} hoy
+                            </span>
+                        </div>
+                        <p className="mt-2.5 text-[11px] text-[#7A766E]">
+                            Consultas normativas vía MCP
+                        </p>
+                    </div>
+
+                    <div className="bg-white p-6">
+                        <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#7A766E]">
+                            Tasa de respuesta válida
+                        </p>
+                        <div className="mt-3 flex items-baseline justify-between gap-2">
+                            <span className="font-serif text-[40px] leading-none tracking-[-0.02em] text-[#0F0E0D]">
+                                {metrics.success_rate.toFixed(1)}%
+                            </span>
+                            <span className="font-mono text-[10px] text-[#1F5E3B]">
+                                {metrics.failed_calls === 0
+                                    ? '0 errores'
+                                    : `${metrics.failed_calls} fallos`}
+                            </span>
+                        </div>
+                        <p className="mt-2.5 text-[11px] text-[#7A766E]">
+                            SPIJ consolidado + Congreso
+                        </p>
+                    </div>
+
+                    <div className="bg-white p-6">
+                        <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#7A766E]">
+                            Latencia mediana (p50)
+                        </p>
+                        <div className="mt-3 flex items-baseline justify-between gap-2">
+                            <span className="font-serif text-[40px] leading-none tracking-[-0.02em] text-[#0F0E0D]">
+                                {metrics.total_calls > 0 ? `${metrics.p50_latency_ms} ms` : '—'}
+                            </span>
+                            <span className="font-mono text-[10px] text-[#7A766E]">
+                                {metrics.total_calls > 0 ? `p95 · ${metrics.p95_latency_ms} ms` : ''}
+                            </span>
+                        </div>
+                        <p className="mt-2.5 text-[11px] text-[#7A766E]">
+                            Motor SQLite FTS5 en Rust
+                        </p>
+                    </div>
+
+                    <div className="bg-white p-6">
+                        <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#7A766E]">
+                            Equipo y credenciales
+                        </p>
+                        <div className="mt-3 flex items-baseline justify-between gap-2">
+                            <span className="font-serif text-[40px] leading-none tracking-[-0.02em] text-[#0F0E0D]">
+                                {members.length}
+                            </span>
+                            <span className="font-mono text-[10px] text-[#5C5952]">
+                                {apiKeys.length} {apiKeys.length === 1 ? 'API key' : 'API keys'}
+                            </span>
+                        </div>
+                        <p className="mt-2.5 text-[11px] text-[#7A766E]">
+                            {members.length === 1 ? 'Miembro activo' : 'Miembros activos'} en el
+                            estudio
+                        </p>
+                    </div>
+                </div>
+
+                {/* 2. Metrics Row: 14-day Volume Chart + Breakdown by Tool & Channel */}
+                <div className="mt-6 grid gap-6 lg:grid-cols-12">
+                    {/* 14-day Activity Chart */}
+                    <div className="rounded border border-[#E5E3DF] bg-white p-6 lg:col-span-7">
+                        <div className="mb-5 flex flex-wrap items-baseline justify-between gap-2">
+                            <div>
+                                <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#7A766E]">
+                                    Volumen diario · últimos 14 días
+                                </p>
+                                <h2 className="mt-1 font-serif text-2xl text-[#0F0E0D]">
+                                    Verificaciones del estudio
+                                </h2>
+                            </div>
+                            {metrics.source_breakdown.length > 0 && (
+                                <div className="flex flex-wrap gap-2">
+                                    {metrics.source_breakdown.map((s) => (
+                                        <span
+                                            key={s.source}
+                                            className="rounded bg-[#FAFAF9] px-2.5 py-1 font-mono text-[10px] text-[#5C5952]"
+                                        >
+                                            {SOURCE_LABELS[s.source] ?? s.source}:{' '}
+                                            <strong className="text-[#0F0E0D]">
+                                                {s.share_pct}%
+                                            </strong>
+                                        </span>
+                                    ))}
+                                </div>
+                            )}
+                        </div>
+
+                        {metrics.total_calls === 0 ? (
+                            <div className="flex h-[210px] items-center justify-center rounded border border-dashed border-[#E5E3DF] bg-[#FAFAF9] text-xs text-[#7A766E]">
+                                Conecta Claude o ChatGPT abajo para ver las métricas de uso en
+                                tiempo real.
+                            </div>
+                        ) : (
+                            <UsageChart timestamps={metrics.timestamps} days={14} />
+                        )}
+                    </div>
+
+                    {/* Tool Breakdown + Top Consulted Norms */}
+                    <div className="flex flex-col justify-between gap-6 rounded border border-[#E5E3DF] bg-white p-6 lg:col-span-5">
+                        <div>
+                            <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#7A766E]">
+                                Distribución por operación
+                            </p>
+                            <h2 className="mt-1 font-serif text-2xl text-[#0F0E0D]">
+                                Qué consulta tu equipo
+                            </h2>
+
+                            {metrics.tool_breakdown.length === 0 ? (
+                                <p className="mt-4 rounded bg-[#FAFAF9] px-3 py-5 text-center text-xs text-[#7A766E]">
+                                    Sin consultas registradas todavía.
+                                </p>
+                            ) : (
+                                <div className="mt-5 space-y-3.5">
+                                    {metrics.tool_breakdown.map((row) => (
+                                        <div key={row.tool}>
+                                            <div className="flex items-baseline justify-between text-xs">
+                                                <span className="font-medium text-[#0F0E0D]">
+                                                    {TOOL_LABELS[row.tool] ?? row.tool}
+                                                </span>
+                                                <span className="font-mono text-[11px] text-[#5C5952]">
+                                                    {row.count} · {row.share_pct}% ·{' '}
+                                                    {row.avg_latency_ms} ms
+                                                </span>
+                                            </div>
+                                            <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-[#F2F1F0]">
+                                                <div
+                                                    className="h-full rounded-full bg-[#0F0E0D]"
+                                                    style={{
+                                                        width: `${Math.max(4, Math.min(100, row.share_pct))}%`,
+                                                    }}
+                                                />
+                                            </div>
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
+                        </div>
+
+                        {metrics.top_details.length > 0 && (
+                            <div className="border-t border-[#EFECE6] pt-4">
+                                <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#7A766E]">
+                                    Normas más verificadas
+                                </p>
+                                <div className="mt-2.5 flex flex-wrap gap-1.5">
+                                    {metrics.top_details.map((item) => (
+                                        <span
+                                            key={item.label}
+                                            className="inline-flex items-center gap-1.5 rounded border border-[#E5E3DF] bg-[#FAFAF9] px-2.5 py-1 font-mono text-[11px] text-[#2E2C29]"
+                                        >
+                                            <span>{item.label}</span>
+                                            <span className="text-[#8A867E]">×{item.count}</span>
+                                        </span>
+                                    ))}
+                                </div>
+                            </div>
+                        )}
+                    </div>
+                </div>
+
+                {/* 3. Workspace Operations: Connect + API Keys + Team */}
+                <div className="mt-6 grid gap-6 lg:grid-cols-12">
                     {/* Left Column: Claude/ChatGPT + API Keys */}
                     <div className="space-y-6 lg:col-span-8">
                         {/* Connect to Claude & ChatGPT Card */}
@@ -247,13 +445,6 @@ export default function Dashboard({
                                         Claude y ChatGPT en 30 segundos
                                     </h2>
                                 </div>
-                                <span className="rounded bg-[#F2F1F0] px-2.5 py-1 font-mono text-[10px] text-[#4A4741]">
-                                    {workosConfigured
-                                        ? 'WorkOS OAuth 2.1 activo'
-                                        : mcpAuthRequired
-                                          ? 'Auth estricto'
-                                          : 'Modo abierto + API Keys'}
-                                </span>
                             </div>
 
                             <div className="mt-5 flex flex-wrap items-center gap-2.5">
@@ -358,7 +549,7 @@ export default function Dashboard({
 
                             <div className="mt-5 overflow-x-auto">
                                 {apiKeys.length === 0 ? (
-                                    <p className="rounded bg-[#FAFAF9] px-4 py-6 text-center text-xs text-[#7A766E]">
+                                    <p className="rounded bg-[#FAFAF9] px-4 py-5 text-center text-xs text-[#7A766E]">
                                         Aún no hay llaves activas en esta organización.
                                     </p>
                                 ) : (
@@ -383,7 +574,9 @@ export default function Dashboard({
                                                         {key.key_prefix}…
                                                     </td>
                                                     <td className="py-3 text-[#7A766E]">
-                                                        {key.last_used_at ?? 'Sin uso aún'}
+                                                        {key.last_used_at
+                                                            ? formatRelativeTime(key.last_used_at)
+                                                            : 'Sin uso aún'}
                                                     </td>
                                                     <td className="py-3 text-right">
                                                         <button
@@ -404,7 +597,7 @@ export default function Dashboard({
                         </div>
                     </div>
 
-                    {/* Right Column: Members + Recent Usage */}
+                    {/* Right Column: Members + Collapsible Audit Trail */}
                     <div className="space-y-6 lg:col-span-4">
                         {/* Members Card */}
                         <div className="rounded border border-[#E5E3DF] bg-white p-6">
@@ -440,41 +633,38 @@ export default function Dashboard({
                             </ul>
                         </div>
 
-                        {/* Recent MCP Activity */}
+                        {/* Compact Collapsible Audit Trail (secondary to metrics) */}
                         <div className="rounded border border-[#E5E3DF] bg-white p-6">
-                            <div className="flex items-baseline justify-between gap-2">
-                                <h2 className="font-serif text-xl text-[#0F0E0D]">
-                                    Actividad reciente
-                                </h2>
-                                <span className="font-mono text-[11px] text-[#7A766E]">
-                                    {(totalUsageCount ?? recentUsage.length).toLocaleString(
-                                        'es-PE',
-                                    )}{' '}
-                                    consultas
-                                </span>
-                            </div>
-
-                            {recentUsage.length > 0 && (
-                                <div className="mt-3 flex items-center justify-between rounded bg-[#FAFAF9] px-3 py-2 text-[11px] text-[#5C5952]">
-                                    <span>Latencia mediana</span>
-                                    <span className="font-mono font-medium text-[#0F0E0D]">
-                                        {(() => {
-                                            const sorted = [...recentUsage]
-                                                .map((l) => l.latency_ms)
-                                                .sort((a, b) => a - b);
-                                            const mid = sorted[Math.floor(sorted.length / 2)] ?? 0;
-                                            return `${mid} ms`;
-                                        })()}
-                                    </span>
+                            <button
+                                type="button"
+                                onClick={() => setShowAuditLog((v) => !v)}
+                                className="flex w-full items-center justify-between text-left"
+                            >
+                                <div className="flex items-center gap-2">
+                                    <Activity
+                                        className="h-4 w-4 text-[#5C5952]"
+                                        strokeWidth={1.6}
+                                    />
+                                    <div>
+                                        <h2 className="font-serif text-xl leading-none text-[#0F0E0D]">
+                                            Registro de auditoría
+                                        </h2>
+                                        <p className="mt-1 text-[11px] text-[#7A766E]">
+                                            {recentUsage.length === 0
+                                                ? 'Sin eventos aún'
+                                                : `Últimas ${recentUsage.length} consultas`}
+                                        </p>
+                                    </div>
                                 </div>
-                            )}
+                                {showAuditLog ? (
+                                    <ChevronUp className="h-4 w-4 text-[#7A766E]" />
+                                ) : (
+                                    <ChevronDown className="h-4 w-4 text-[#7A766E]" />
+                                )}
+                            </button>
 
-                            {recentUsage.length === 0 ? (
-                                <p className="mt-4 rounded bg-[#FAFAF9] px-3 py-6 text-center text-xs text-[#7A766E]">
-                                    Las verificaciones desde Claude y ChatGPT aparecerán aquí.
-                                </p>
-                            ) : (
-                                <ul className="mt-4 divide-y divide-[#EFECE6]">
+                            {showAuditLog && recentUsage.length > 0 && (
+                                <ul className="mt-4 divide-y divide-[#EFECE6] border-t border-[#EFECE6] pt-2">
                                     {recentUsage.map((log) => {
                                         const toolKey = log.tool_name ?? log.method;
                                         const label = TOOL_LABELS[toolKey] ?? toolKey;
@@ -485,9 +675,9 @@ export default function Dashboard({
                                         return (
                                             <li
                                                 key={log.id}
-                                                className="flex items-start justify-between gap-3 py-3 first:pt-1 last:pb-0"
+                                                className="flex items-start justify-between gap-3 py-2.5 last:pb-0"
                                             >
-                                                <div className="flex min-w-0 items-start gap-2.5">
+                                                <div className="flex min-w-0 items-start gap-2">
                                                     <span
                                                         className={
                                                             log.ok
@@ -500,7 +690,7 @@ export default function Dashboard({
                                                             {label}
                                                         </p>
                                                         {log.detail && (
-                                                            <p className="mt-0.5 truncate font-mono text-[11px] text-[#4A4741]">
+                                                            <p className="mt-0.5 truncate font-mono text-[10px] text-[#4A4741]">
                                                                 {log.detail}
                                                             </p>
                                                         )}
@@ -511,7 +701,7 @@ export default function Dashboard({
                                                     </div>
                                                 </div>
 
-                                                <span className="shrink-0 rounded bg-[#F2F1F0] px-2 py-0.5 font-mono text-[10px] text-[#4A4741]">
+                                                <span className="shrink-0 font-mono text-[10px] text-[#5C5952]">
                                                     {log.latency_ms} ms
                                                 </span>
                                             </li>

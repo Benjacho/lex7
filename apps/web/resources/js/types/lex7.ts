@@ -187,3 +187,33 @@ export interface McpUsageLogItem {
     ok: boolean;
     created_at?: string | null;
 }
+
+export interface ToolMetricRow {
+    tool: string;
+    count: number;
+    share_pct: number;
+    avg_latency_ms: number;
+}
+
+export interface SourceMetricRow {
+    source: string;
+    count: number;
+    share_pct: number;
+}
+
+export interface TopDetailRow {
+    label: string;
+    count: number;
+}
+
+export interface DashboardMetrics {
+    total_calls: number;
+    success_rate: number;
+    failed_calls: number;
+    p50_latency_ms: number;
+    p95_latency_ms: number;
+    tool_breakdown: ToolMetricRow[];
+    source_breakdown: SourceMetricRow[];
+    top_details: TopDetailRow[];
+    timestamps: string[];
+}

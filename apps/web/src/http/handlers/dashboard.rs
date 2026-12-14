@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use laravel::auth::Authenticated;
 use laravel::inertia::{self, Page, props};
 use laravel::model::{create, update};
@@ -85,13 +87,13 @@ pub async fn show(
         .get()
         .await?;
 
-    let recent_usage = McpUsageLog::query()
+    let all_org_calls = McpUsageLog::query()
         .filter(
             McpUsageLog::organization_id.eq(Some(active_org_id as i64))
                 & McpUsageLog::tool_name.is_not_null(),
         )
         .order_by(McpUsageLog::id.desc())
-        .limit(15)
+        .limit(2000)
         .get()
         .await?;
 
@@ -102,7 +104,10 @@ pub async fn show(
         )
         .count()
         .await
-        .unwrap_or(recent_usage.len() as u64);
+        .unwrap_or(all_org_calls.len() as u64);
+
+    let metrics = compute_usage_metrics(&all_org_calls, total_usage_count);
+    let recent_usage: Vec<McpUsageLog> = all_org_calls.into_iter().take(15).collect();
 
     let new_api_key: Option<String> = session.pull("new_api_key");
     let cfg = WorkOsConfig::from_env();
@@ -114,14 +119,138 @@ pub async fn show(
             organizations => organizations,
             members => members,
             apiKeys => api_keys,
+            metrics => metrics,
             recentUsage => recent_usage,
-            totalUsageCount => total_usage_count,
             newApiKey => new_api_key,
             mcpUrl => cfg.mcp_resource_url.clone(),
             workosConfigured => cfg.is_configured(),
             mcpAuthRequired => cfg.mcp_auth_required,
         },
     ))
+}
+
+fn compute_usage_metrics(calls: &[McpUsageLog], total_count: u64) -> serde_json::Value {
+    let sample_len = calls.len();
+    let ok_count = calls.iter().filter(|c| c.ok).count();
+    let failed_count = sample_len.saturating_sub(ok_count);
+    let success_rate = if sample_len == 0 {
+        100.0
+    } else {
+        ((ok_count as f64 / sample_len as f64) * 1000.0).round() / 10.0
+    };
+
+    let mut latencies: Vec<i64> = calls.iter().map(|c| c.latency_ms).collect();
+    latencies.sort_unstable();
+    let p50_latency_ms = if latencies.is_empty() {
+        0
+    } else {
+        latencies[latencies.len() / 2]
+    };
+    let p95_latency_ms = if latencies.is_empty() {
+        0
+    } else {
+        let idx = ((latencies.len() as f64) * 0.95).ceil() as usize;
+        latencies[idx.saturating_sub(1).min(latencies.len() - 1)]
+    };
+
+    // Breakdown by tool
+    let mut tool_map: HashMap<String, (u64, i64)> = HashMap::new();
+    let mut source_map: HashMap<String, u64> = HashMap::new();
+    let mut detail_map: HashMap<String, u64> = HashMap::new();
+    let mut timestamps: Vec<String> = Vec::with_capacity(sample_len);
+
+    for c in calls {
+        let tool_key = c
+            .tool_name
+            .clone()
+            .unwrap_or_else(|| c.method.clone());
+        let entry = tool_map.entry(tool_key).or_insert((0, 0));
+        entry.0 += 1;
+        entry.1 += c.latency_ms;
+
+        *source_map.entry(c.auth_kind.clone()).or_insert(0) += 1;
+
+        if let Some(ref d) = c.detail {
+            let trimmed = d.trim();
+            if !trimmed.is_empty() {
+                *detail_map.entry(trimmed.to_string()).or_insert(0) += 1;
+            }
+        }
+
+        if let Ok(serde_json::Value::String(ts)) = serde_json::to_value(c.created_at) {
+            timestamps.push(ts);
+        }
+    }
+
+    let mut tool_breakdown: Vec<serde_json::Value> = tool_map
+        .into_iter()
+        .map(|(tool, (count, sum_ms))| {
+            let avg_ms = if count > 0 {
+                (sum_ms as f64 / count as f64).round() as i64
+            } else {
+                0
+            };
+            let share_pct = if sample_len > 0 {
+                ((count as f64 / sample_len as f64) * 1000.0).round() / 10.0
+            } else {
+                0.0
+            };
+            json!({
+                "tool": tool,
+                "count": count,
+                "share_pct": share_pct,
+                "avg_latency_ms": avg_ms,
+            })
+        })
+        .collect();
+    tool_breakdown.sort_by(|a, b| {
+        b["count"]
+            .as_u64()
+            .unwrap_or(0)
+            .cmp(&a["count"].as_u64().unwrap_or(0))
+    });
+
+    let mut source_breakdown: Vec<serde_json::Value> = source_map
+        .into_iter()
+        .map(|(source, count)| {
+            let share_pct = if sample_len > 0 {
+                ((count as f64 / sample_len as f64) * 1000.0).round() / 10.0
+            } else {
+                0.0
+            };
+            json!({
+                "source": source,
+                "count": count,
+                "share_pct": share_pct,
+            })
+        })
+        .collect();
+    source_breakdown.sort_by(|a, b| {
+        b["count"]
+            .as_u64()
+            .unwrap_or(0)
+            .cmp(&a["count"].as_u64().unwrap_or(0))
+    });
+
+    let mut top_details: Vec<(String, u64)> = detail_map.into_iter().collect();
+    top_details.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    let top_details: Vec<serde_json::Value> = top_details
+        .into_iter()
+        .take(6)
+        .map(|(label, count)| json!({ "label": label, "count": count }))
+        .collect();
+
+    json!({
+        "total_calls": total_count,
+        "success_rate": success_rate,
+        "failed_calls": failed_count,
+        "p50_latency_ms": p50_latency_ms,
+        "p95_latency_ms": p95_latency_ms,
+        "tool_breakdown": tool_breakdown,
+        "source_breakdown": source_breakdown,
+        "top_details": top_details,
+        "timestamps": timestamps,
+    })
 }
 
 pub async fn create_organization(
