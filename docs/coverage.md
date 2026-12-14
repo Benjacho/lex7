@@ -8,8 +8,8 @@ answers where it used to give one:
 | --- | --- | --- |
 | a norm whose articles are indexed | the article, checked | (verified) |
 | a norm SPIJ lists, with no text in lex7 | it exists; the article cannot be checked here | `norm_without_text` |
-| a kind and number SPIJ does not list | no such norm: check the number | `norm_not_listed` |
-| a norm named without a number, or of a kind the catalog does not hold | lex7 cannot tell | `norm_not_in_index` |
+| a number past the last one SPIJ lists for that kind | no such norm had been issued: check the number | `norm_not_listed` |
+| a norm named without a number, of a kind the catalog does not hold, or with a number the catalog cannot settle | lex7 cannot tell | `norm_not_in_index` |
 
 ## Levels
 
@@ -47,10 +47,40 @@ pass `--catalog <DIR>` to `lex7-mcp ingest`. An index built without a catalog an
 
 ## When lex7 says a norm does not exist
 
-Only when the catalog holds every kind the number could be filed under. Leyes, leyes orgánicas,
-leyes de reforma constitucional, decretos ley and resoluciones legislativas share one numbering,
-so "Ley 27003" is absent only if none of the five has that number. Until all five are in the
-catalog, an unknown "Ley N" is `norm_not_in_index`, never `norm_not_listed`.
+Norms are numbered in order. A number missing in the middle of a numbering is therefore almost
+always a norm SPIJ does not list, not a number nobody used: of the leyes numbered 1 to 4999,
+SPIJ lists 82%. lex7 says `norm_not_listed` only for a number past the end of its numbering, and
+answers `norm_not_in_index` in every other case. All of these must hold:
+
+- **The catalog holds every kind that shares the numbering.** Leyes, leyes orgánicas, leyes de
+  reforma constitucional, decretos ley and resoluciones legislativas share one ("Ley 27003" is a
+  resolución legislativa). Decretos legislativos have their own. Decretos supremos start again
+  every year in every sector, and decretos de urgencia every year.
+- **The numbering has few holes**: the catalog holds at least 90% of its numbers (of the last
+  500, for a numbering that keeps growing). Otherwise its last number says nothing about where it
+  ends. Decretos supremos before 2000 mostly fail this.
+- **No norm can have taken the number since the catalog was fetched.** For leyes and decretos
+  legislativos, the number must be more than 1,000 past the last one listed. For a yearly
+  numbering, the year must have ended at least 60 days before the catalog was fetched, and the
+  number must be past the last one by a tenth of it, or by 3 if that is more.
+
+The answer carries the evidence: `last_number`, the last number listed in that numbering, and
+`as_of`, the day the catalog was fetched.
+
+| Asked for | Answer | Why |
+| --- | --- | --- |
+| Ley 99999 | `norm_not_listed`, last number 32755 | far past the end |
+| Ley 32800 | `norm_not_in_index` | a law passed after the catalog was fetched may have it |
+| Ley 31521 | `norm_not_in_index` | missing inside the numbering: SPIJ does not list it |
+| Decreto Supremo 450-2019-JUS | `norm_not_listed`, last number 21 | JUS issued 21 that year |
+| Decreto Supremo 999-2026-EF | `norm_not_in_index` | 2026 had not ended |
+| Decreto Supremo 300-1985-AG | `norm_not_in_index` | SPIJ's listing for that year has holes |
+
+A number is looked up by its place in its numbering, so "D.S. 055-1999-EF" finds the norm SPIJ
+lists as "055-99-EF".
+
+The catalog is a picture of one day. It has to be fetched again regularly: a norm newer than the
+catalog is `norm_not_in_index` until then, never `norm_not_listed`.
 
 ## Measuring coverage
 
@@ -74,9 +104,13 @@ Baseline on 2026-12-14, index built from leyes-pe `1b22809`:
 
 | Measure | Value |
 | --- | --- |
-| Norms cataloged | 80,092 (80,065 from SPIJ, 27 indexed norms of kinds the catalog does not walk) |
+| Norms cataloged | 91,139 (91,112 from SPIJ, 27 indexed norms of kinds the catalog does not walk) |
 | Norms with text | 85 |
 | Norms the indexed articles name | 376 |
 | of those, with text | 36 |
-| of those, listed without text | 332 |
-| of those, the catalog cannot place | 8 |
+| of those, listed without text | 339 |
+| of those, not listed | 0 |
+| of those, the catalog cannot place | 1 |
+
+Every norm the indexed articles name is a real one, so "not listed" must stay at 0 here: any
+other value is a false alarm of the rule above.

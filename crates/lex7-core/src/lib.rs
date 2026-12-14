@@ -549,14 +549,16 @@ mod tests {
         let _ = std::fs::remove_file(db_path);
     }
 
-    /// A store whose catalog walked `kinds` in full and lists three norms without text, plus
-    /// the Ley 29733 the index holds.
-    fn build_cataloged_store(tag: &str, kinds: &[&str]) -> (LexStore, PathBuf) {
+    /// A store whose catalog walked `kinds` in full, fetched on 2026-12-14. It lists three norms
+    /// without text, the Ley 29733 the index holds, and enough of each numbering for the catalog
+    /// to know where it ends: leyes up to 33500, decretos legislativos up to 1700 (1300 is
+    /// missing), and the decretos supremos 1 to 20 of MIDIS in 2019 and in 2026.
+    fn build_cataloged_store(tag: &str, kinds: &[&str]) -> (LexStore, PathBuf, usize) {
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).parent().unwrap().parent().unwrap().to_path_buf();
         let snap = root.join("data/snapshots/leyes-pe-v0.3.0");
         let dir = std::env::temp_dir().join(format!("lex7_catalog_{tag}_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let rows = [
+        let mut rows = vec![
             json!({"spij_id": "H1233998", "kind": "LEY", "number": "30933", "fund": "vigente", "published": "2019-04-24",
                    "issuer": "CONGRESO DE LA REPUBLICA",
                    "title": "Ley que regula el procedimiento especial de desalojo con intervención notarial"}),
@@ -567,7 +569,19 @@ mod tests {
                    "title": "Decreto Legislativo que modifica la Ley Nº 30225, Ley de Contrataciones del Estado"}),
             json!({"spij_id": "H1034642", "kind": "LEY", "number": "29733", "fund": "vigente", "published": "2011-07-03",
                    "issuer": "CONGRESO DE LA REPUBLICA", "title": "Ley de protección de datos personales"}),
+            json!({"spij_id": "H682706", "kind": "DECRETO SUPREMO", "number": "017-93-JUS", "fund": "vigente",
+                   "published": "1993-06-02", "issuer": "JUSTICIA",
+                   "title": "Texto Único Ordenado de la Ley Orgánica del Poder Judicial"}),
         ];
+        let mut filler = |kind: &str, number: String| {
+            rows.push(json!({"spij_id": format!("F-{kind}-{number}"), "kind": kind, "number": number,
+                             "fund": "vigente", "published": null, "issuer": "", "title": "Norma de relleno"}));
+        };
+        (33001..=33500).for_each(|n| filler("LEY", n.to_string()));
+        (1201..=1700).filter(|n| ![1300, 1341].contains(n)).for_each(|n| filler("DECRETO LEGISLATIVO", n.to_string()));
+        for year in [2019, 2026] {
+            (1..=20).for_each(|n| filler("DECRETO SUPREMO", format!("{n:03}-{year}-MIDIS")));
+        }
         let body: String = rows.iter().map(|row| format!("{row}\n")).collect();
         std::fs::write(dir.join("spij-catalog.jsonl"), body).unwrap();
         let manifest = json!({
@@ -581,14 +595,21 @@ mod tests {
         let db_path = std::env::temp_dir().join(format!("lex7_test_{tag}_{}.sqlite", std::process::id()));
         LexStore::ingest_with_catalog(&snap, None, Some(&dir), &db_path).expect("ingest with catalog");
         let _ = std::fs::remove_dir_all(dir);
-        (LexStore::open(&db_path).expect("open db"), db_path)
+        (LexStore::open(&db_path).expect("open db"), db_path, rows.len())
     }
 
     #[test]
     fn tells_a_norm_without_text_from_one_that_does_not_exist() {
         use crate::CatalogLookup;
 
-        let (store, db_path) = build_cataloged_store("catalog", &["LEY", "DECRETO LEGISLATIVO"]);
+        let (store, db_path, listed_norms) =
+            build_cataloged_store("catalog", &["LEY", "DECRETO LEGISLATIVO", "DECRETO SUPREMO"]);
+        let not_listed = |kind: &str, number: &str, last_number: i64| CatalogLookup::NotListed {
+            kind: kind.to_string(),
+            number: number.to_string(),
+            last_number,
+            as_of: "2026-12-14".to_string(),
+        };
 
         // SPIJ lists the norm; the index has no articles for it.
         let CatalogLookup::Listed(found) = store.catalog_lookup("Ley N° 30933") else {
@@ -603,13 +624,27 @@ mod tests {
         };
         assert_eq!((found[0].level, found[0].law_id.as_deref()), (3, Some("LEY-29733")));
 
-        // "No such norm" is only said where the catalog holds every kind the number could be
-        // filed under: a "Ley N" may also be a decreto ley or a resolución legislativa.
-        assert_eq!(
-            store.catalog_lookup("Decreto Legislativo 9999"),
-            CatalogLookup::NotListed { kind: "DECRETO LEGISLATIVO".to_string(), number: "9999".to_string() }
-        );
+        // "No such norm" is said of a number far past the last one of its kind.
+        assert_eq!(store.catalog_lookup("Decreto Legislativo 9999"), not_listed("DECRETO LEGISLATIVO", "9999", 1700));
+        // Not of one a newer norm may have taken since the catalog was fetched,
+        assert_eq!(store.catalog_lookup("Decreto Legislativo 1750"), CatalogLookup::Unknown);
+        // nor of one missing inside the numbering, which is a norm SPIJ does not list.
+        assert_eq!(store.catalog_lookup("Decreto Legislativo 1300"), CatalogLookup::Unknown);
+        // And only where the catalog holds every kind the number could be filed under: a
+        // "Ley N" may also be a decreto ley or a resolución legislativa.
         assert_eq!(store.catalog_lookup("Ley 99999"), CatalogLookup::Unknown);
+
+        // Decretos supremos are numbered again every year, in every sector.
+        assert_eq!(store.catalog_lookup("Decreto Supremo 450-2019-MIDIS"), not_listed("DECRETO SUPREMO", "450-2019-MIDIS", 20));
+        assert_eq!(store.catalog_lookup("Decreto Supremo 021-2019-MIDIS"), CatalogLookup::Unknown);
+        assert_eq!(store.catalog_lookup("Decreto Supremo 450-2019-XYZ"), CatalogLookup::Unknown);
+        // 2026 had not ended when the catalog was fetched.
+        assert_eq!(store.catalog_lookup("Decreto Supremo 450-2026-MIDIS"), CatalogLookup::Unknown);
+        // A year is found whether it is written with two digits or four.
+        let CatalogLookup::Listed(found) = store.catalog_lookup("Decreto Supremo N° 017-1993-JUS") else {
+            panic!("D.S. 017-93-JUS should be listed");
+        };
+        assert_eq!(found[0].spij_id, "H682706");
         assert_eq!(store.catalog_lookup("Ley Orgánica del Poder Judicial"), CatalogLookup::Unknown);
         assert_eq!(store.catalog_lookup("Reglamento de la Ley 30933"), CatalogLookup::Unknown);
 
@@ -669,11 +704,13 @@ mod tests {
         assert_eq!(article["norm"]["fund"], "historico");
         let article = call("get_article", json!({"law": "Decreto Legislativo 9999", "article": "1"}));
         assert_eq!(article["reason"], "norm_not_listed");
+        assert_eq!((article["last_number"].as_i64(), article["as_of"].as_str()), (Some(1700), Some("2026-12-14")));
 
         // Coverage counts every indexed norm, including the ones SPIJ's listing did not bring.
         let coverage = store.coverage().unwrap();
         assert_eq!(coverage.with_text, 85);
-        assert_eq!(coverage.cataloged, 85 + 3);
+        // Of the 85 indexed norms, the listing brought Ley 29733.
+        assert_eq!(coverage.cataloged, listed_norms + 85 - 1);
 
         let _ = std::fs::remove_file(db_path);
     }
@@ -682,14 +719,21 @@ mod tests {
     fn says_a_law_number_does_not_exist_once_its_whole_series_is_cataloged() {
         use crate::CatalogLookup;
 
-        let (store, db_path) = build_cataloged_store(
+        let (store, db_path, _) = build_cataloged_store(
             "series",
             &["LEY", "LEY ORGANICA", "LEY DE REFORMA CONSTITUCIONAL", "DECRETO LEY", "RESOLUCION LEGISLATIVA"],
         );
         assert_eq!(
             store.catalog_lookup("Ley 99999"),
-            CatalogLookup::NotListed { kind: "LEY".to_string(), number: "99999".to_string() }
+            CatalogLookup::NotListed {
+                kind: "LEY".to_string(),
+                number: "99999".to_string(),
+                last_number: 33500,
+                as_of: "2026-12-14".to_string(),
+            }
         );
+        // A law passed after the catalog was fetched is not one that does not exist.
+        assert_eq!(store.catalog_lookup("Ley 33550"), CatalogLookup::Unknown);
         let _ = std::fs::remove_file(db_path);
     }
 
