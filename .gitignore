@@ -16,3 +16,4 @@ data/bench/v1-eval.jsonl
 data/bench/v1-all.jsonl
 data/mcp-requests.jsonl
 data/catalog/spij-catalog.jsonl
+data/texts/spij-texts.jsonl

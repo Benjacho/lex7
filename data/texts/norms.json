@@ -1,0 +1,93 @@
+{
+  "reader": {
+    "repo": "Benjacho/leyes-pe",
+    "ref": "a46156fe05d118df19a64f59bf3026eae1c00434",
+    "sha256": "d386c82cdec8daeb7953d1a3505af3619ec3f8604be522e7dd9a989a26af7964"
+  },
+  "norms": [
+    {
+      "id": "LEY-29497",
+      "spij_id": "H1001319",
+      "kind": "LEY",
+      "number": "29497",
+      "title": "Nueva Ley Procesal del Trabajo (Ley N.° 29497)",
+      "short": "Nueva Ley Procesal del Trabajo",
+      "aliases": ["Nueva Ley Procesal del Trabajo", "NLPT", "Ley 29497"],
+      "last": 68,
+      "documents": [{"spij_id": "H1001319"}]
+    },
+    {
+      "id": "DS-011-2019-JUS",
+      "spij_id": "H1234787",
+      "kind": "DECRETO SUPREMO",
+      "number": "011-2019-JUS",
+      "title": "TUO de la Ley N.° 27584 - Proceso Contencioso Administrativo (D.S. N.° 011-2019-JUS)",
+      "short": "TUO Ley del Proceso Contencioso Administrativo",
+      "aliases": [
+        "Ley que Regula el Proceso Contencioso Administrativo",
+        "Ley del Proceso Contencioso Administrativo",
+        "Ley 27584",
+        "Texto Único Ordenado de la Ley 27584",
+        "TUO de la Ley 27584",
+        "Decreto Supremo 011-2019-JUS"
+      ],
+      "last": 49,
+      "documents": [{"spij_id": "H1234787"}]
+    },
+    {
+      "id": "DS-017-93-JUS",
+      "spij_id": "H759026",
+      "kind": "DECRETO SUPREMO",
+      "number": "017-93-JUS",
+      "title": "TUO de la Ley Orgánica del Poder Judicial (D.S. N.° 017-93-JUS)",
+      "short": "TUO Ley Orgánica del Poder Judicial",
+      "aliases": [
+        "Ley Orgánica del Poder Judicial",
+        "LOPJ",
+        "Texto Único Ordenado de la Ley Orgánica del Poder Judicial",
+        "TUO de la Ley Orgánica del Poder Judicial",
+        "Decreto Supremo 017-93-JUS"
+      ],
+      "why": "SPIJ files the decree (H759026) and its annex, which holds the text (H759647), as two documents.",
+      "last": 304,
+      "documents": [{"spij_id": "H759647"}]
+    },
+    {
+      "id": "LEY-26872",
+      "spij_id": "H776930",
+      "kind": "LEY",
+      "number": "26872",
+      "title": "Ley de Conciliación (Ley N.° 26872)",
+      "short": "Ley de Conciliación",
+      "aliases": ["Ley de Conciliación", "Ley de Conciliación Extrajudicial", "Ley 26872"],
+      "last": 38,
+      "documents": [{"spij_id": "H776930"}]
+    },
+    {
+      "id": "DL-635",
+      "extends": true,
+      "why": "SPIJ splits the Código Penal in two documents: leyes-pe reads H682692, which ends at article 200. What it holds above 200 comes from errata and quoted fragments of that document.",
+      "last": 452,
+      "documents": [{"spij_id": "H1373649", "from": 201}]
+    },
+    {
+      "id": "DS-003-97-TR",
+      "extends": true,
+      "why": "Articles 97 to 106 were repealed with their title; the reader leaves out articles repealed that way.",
+      "last": 106,
+      "documents": [{"spij_id": "H774215", "from": 97, "to": 106}]
+    },
+    {
+      "id": "DL-295",
+      "extends": true,
+      "why": "SPIJ prints article 659-F as `Artículo 659 F.-`; leyes-pe read it as article 659.",
+      "documents": [{"spij_id": "H682684", "articles": ["659", "659-F"]}]
+    },
+    {
+      "id": "RM-010-93-JUS",
+      "extends": true,
+      "why": "SPIJ prints article 647-A as `Artículo 647 A.-`; leyes-pe read it as article 647.",
+      "documents": [{"spij_id": "H682685", "articles": ["647", "647-A"]}]
+    }
+  ]
+}
