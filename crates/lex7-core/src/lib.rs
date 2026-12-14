@@ -552,7 +552,8 @@ mod tests {
     /// A store whose catalog walked `kinds` in full, fetched on 2026-12-14. It lists three norms
     /// without text, the Ley 29733 the index holds, and enough of each numbering for the catalog
     /// to know where it ends: leyes up to 33500, decretos legislativos up to 1700 (1300 is
-    /// missing), and the decretos supremos 1 to 20 of MIDIS in 2019 and in 2026.
+    /// missing), and the decretos supremos 1 to 20 of MIDIS in 2019 and in 2026. Of IN it lists
+    /// 20 for 2019 that stop in May, and of MC only 3.
     fn build_cataloged_store(tag: &str, kinds: &[&str]) -> (LexStore, PathBuf, usize) {
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).parent().unwrap().parent().unwrap().to_path_buf();
         let snap = root.join("data/snapshots/leyes-pe-v0.3.0");
@@ -560,6 +561,10 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let mut rows = vec![
             json!({"spij_id": "H1233998", "kind": "LEY", "number": "30933", "fund": "vigente", "published": "2019-04-24",
+                   "issuer": "CONGRESO DE LA REPUBLICA",
+                   "title": "Ley que regula el procedimiento especial de desalojo con intervención notarial"}),
+            // SPIJ files many norms in both of its sets: such a norm is not an archived one.
+            json!({"spij_id": "H1000001", "kind": "LEY", "number": "30933", "fund": "historico", "published": "2019-04-24",
                    "issuer": "CONGRESO DE LA REPUBLICA",
                    "title": "Ley que regula el procedimiento especial de desalojo con intervención notarial"}),
             json!({"spij_id": "H911269", "kind": "LEY", "number": "28677", "fund": "historico", "published": "2006-03-01",
@@ -573,22 +578,28 @@ mod tests {
                    "published": "1993-06-02", "issuer": "JUSTICIA",
                    "title": "Texto Único Ordenado de la Ley Orgánica del Poder Judicial"}),
         ];
-        let mut filler = |kind: &str, number: String| {
+        let mut filler = |kind: &str, number: String, published: &str| {
             rows.push(json!({"spij_id": format!("F-{kind}-{number}"), "kind": kind, "number": number,
-                             "fund": "vigente", "published": null, "issuer": "", "title": "Norma de relleno"}));
+                             "fund": "vigente", "published": published, "issuer": "", "title": "Norma de relleno"}));
         };
-        (33001..=33500).for_each(|n| filler("LEY", n.to_string()));
-        (1201..=1700).filter(|n| ![1300, 1341].contains(n)).for_each(|n| filler("DECRETO LEGISLATIVO", n.to_string()));
-        for year in [2019, 2026] {
-            (1..=20).for_each(|n| filler("DECRETO SUPREMO", format!("{n:03}-{year}-MIDIS")));
-        }
+        (33001..=33500).for_each(|n| filler("LEY", n.to_string(), "2026-12-01"));
+        (1201..=1700)
+            .filter(|n| ![1300, 1341].contains(n))
+            .for_each(|n| filler("DECRETO LEGISLATIVO", n.to_string(), "2026-12-01"));
+        (1..=20).for_each(|n| filler("DECRETO SUPREMO", format!("{n:03}-2019-MIDIS"), "2019-12-20"));
+        (1..=20).for_each(|n| filler("DECRETO SUPREMO", format!("{n:03}-2026-MIDIS"), "2026-11-20"));
+        (1..=20).for_each(|n| filler("DECRETO SUPREMO", format!("{n:03}-2019-IN"), "2019-05-10"));
+        (1..=3).for_each(|n| filler("DECRETO SUPREMO", format!("{n:03}-2019-MC"), "2019-12-20"));
         let body: String = rows.iter().map(|row| format!("{row}\n")).collect();
         std::fs::write(dir.join("spij-catalog.jsonl"), body).unwrap();
         let manifest = json!({
             "fetched_at": "2026-12-14",
             "sha256": "fixture",
             "norms": rows.len(),
-            "kinds": kinds.iter().map(|kind| json!({"kind": kind, "fund": "vigente", "declared": 1, "fetched": 1})).collect::<Vec<_>>(),
+            "kinds": kinds
+                .iter()
+                .flat_map(|kind| ["vigente", "historico"].map(|fund| json!({"kind": kind, "fund": fund, "declared": 1, "fetched": 1})))
+                .collect::<Vec<_>>(),
         });
         std::fs::write(dir.join("spij-catalog.manifest.json"), manifest.to_string()).unwrap();
 
@@ -610,12 +621,17 @@ mod tests {
             last_number,
             as_of: "2026-12-14".to_string(),
         };
+        let undetermined = |kind: &str, number: &str| CatalogLookup::Undetermined {
+            kind: kind.to_string(),
+            number: number.to_string(),
+            as_of: "2026-12-14".to_string(),
+        };
 
         // SPIJ lists the norm; the index has no articles for it.
         let CatalogLookup::Listed(found) = store.catalog_lookup("Ley N° 30933") else {
             panic!("Ley 30933 should be listed");
         };
-        assert_eq!(found[0].spij_id, "H1233998");
+        assert_eq!((found[0].spij_id.as_str(), found[0].fund.as_str()), ("H1233998", "vigente"));
         assert_eq!((found[0].level, found[0].law_id.as_deref()), (0, None));
 
         // A norm of the index is listed with its text.
@@ -627,26 +643,40 @@ mod tests {
         // "No such norm" is said of a number far past the last one of its kind.
         assert_eq!(store.catalog_lookup("Decreto Legislativo 9999"), not_listed("DECRETO LEGISLATIVO", "9999", 1700));
         // Not of one a newer norm may have taken since the catalog was fetched,
-        assert_eq!(store.catalog_lookup("Decreto Legislativo 1750"), CatalogLookup::Unknown);
+        assert_eq!(store.catalog_lookup("Decreto Legislativo 1750"), undetermined("DECRETO LEGISLATIVO", "1750"));
         // nor of one missing inside the numbering, which is a norm SPIJ does not list.
-        assert_eq!(store.catalog_lookup("Decreto Legislativo 1300"), CatalogLookup::Unknown);
+        assert_eq!(store.catalog_lookup("Decreto Legislativo 1300"), undetermined("DECRETO LEGISLATIVO", "1300"));
         // And only where the catalog holds every kind the number could be filed under: a
         // "Ley N" may also be a decreto ley or a resolución legislativa.
-        assert_eq!(store.catalog_lookup("Ley 99999"), CatalogLookup::Unknown);
+        assert_eq!(store.catalog_lookup("Ley 99999"), undetermined("LEY", "99999"));
 
         // Decretos supremos are numbered again every year, in every sector.
         assert_eq!(store.catalog_lookup("Decreto Supremo 450-2019-MIDIS"), not_listed("DECRETO SUPREMO", "450-2019-MIDIS", 20));
-        assert_eq!(store.catalog_lookup("Decreto Supremo 021-2019-MIDIS"), CatalogLookup::Unknown);
-        assert_eq!(store.catalog_lookup("Decreto Supremo 450-2019-XYZ"), CatalogLookup::Unknown);
+        assert_eq!(store.catalog_lookup("Decreto Supremo 021-2019-MIDIS"), undetermined("DECRETO SUPREMO", "021-2019-MIDIS"));
+        assert_eq!(store.catalog_lookup("Decreto Supremo 450-2019-XYZ"), undetermined("DECRETO SUPREMO", "450-2019-XYZ"));
+        // Nor where SPIJ's listing of the year stops early, or holds too few norms to tell.
+        assert_eq!(store.catalog_lookup("Decreto Supremo 450-2019-IN"), undetermined("DECRETO SUPREMO", "450-2019-IN"));
+        assert_eq!(store.catalog_lookup("Decreto Supremo 450-2019-MC"), undetermined("DECRETO SUPREMO", "450-2019-MC"));
         // 2026 had not ended when the catalog was fetched.
-        assert_eq!(store.catalog_lookup("Decreto Supremo 450-2026-MIDIS"), CatalogLookup::Unknown);
+        assert_eq!(store.catalog_lookup("Decreto Supremo 450-2026-MIDIS"), undetermined("DECRETO SUPREMO", "450-2026-MIDIS"));
         // A year is found whether it is written with two digits or four.
         let CatalogLookup::Listed(found) = store.catalog_lookup("Decreto Supremo N° 017-1993-JUS") else {
             panic!("D.S. 017-93-JUS should be listed");
         };
         assert_eq!(found[0].spij_id, "H682706");
         assert_eq!(store.catalog_lookup("Ley Orgánica del Poder Judicial"), CatalogLookup::Unknown);
-        assert_eq!(store.catalog_lookup("Reglamento de la Ley 30933"), CatalogLookup::Unknown);
+        // A name that carries a law's number further on names something else.
+        for name in [
+            "Reglamento de la Ley 30933",
+            "Reglamento de la Ley de Seguridad y Salud en el Trabajo, Ley 29783",
+            "Decreto Supremo que reglamenta la Ley 29783",
+            "Ley que modifica la Ley 29733",
+            "T.U.O. de la Ley 27444",
+        ] {
+            assert_eq!(store.catalog_lookup(name), CatalogLookup::Unknown, "{name}");
+        }
+        // "la Ley 2015-2016" is a span of years, not the law 2015.
+        assert_eq!(store.catalog_lookup("Ley 2015-2016"), CatalogLookup::Unknown);
 
         let text = "Según el artículo 5 de la Ley 30933, el artículo 3 de la Ley 28677, el artículo 2 del \
                     Decreto Legislativo 9999 y el artículo 184 de la Ley Orgánica del Poder Judicial.";
@@ -676,6 +706,9 @@ mod tests {
                 ("norm_not_in_index", None),
             ]
         );
+        // "Not listed" comes with its evidence: where the numbering ended, and on what day.
+        let not_listed = &report.unchecked[2];
+        assert_eq!((not_listed.last_number, not_listed.as_of.as_deref()), (Some(1700), Some("2026-12-14")));
         // The number alone finds a norm of the index.
         assert_eq!(cited(&report), vec![("LEY-29733", "40")]);
 
@@ -685,6 +718,49 @@ mod tests {
         reasons.sort();
         // A norm named without a number is not one the text reader can place.
         assert_eq!(reasons, vec!["norm_not_identified", "norm_not_listed", "norm_without_text", "norm_without_text"]);
+        let read = report.unchecked.iter().find(|u| u.reason == "norm_not_listed").unwrap();
+        assert_eq!((read.last_number, read.as_of.as_deref()), (Some(1700), Some("2026-12-14")));
+
+        // A regulation is never checked against the law it regulates.
+        let report = store
+            .verify_citation_list(
+                &[listed(
+                    "Reglamento de la Ley de Seguridad y Salud en el Trabajo, Ley 29783",
+                    "120",
+                    "artículo 120 del Reglamento de la Ley de Seguridad y Salud en el Trabajo, Ley 29783",
+                )],
+                None,
+            )
+            .unwrap();
+        assert!(cited(&report).is_empty() && report.issues.is_empty());
+        assert_eq!(report.unchecked[0].reason, "norm_not_in_index");
+
+        // A name that gives the number is that norm, even when its words resemble another one:
+        // the regulation of this law repeats its title.
+        let report = store
+            .verify_citation_list(
+                &[listed(
+                    "Ley 29733, Ley de Protección de Datos Personales",
+                    "40",
+                    "artículo 40 de la Ley 29733, Ley de Protección de Datos Personales",
+                )],
+                None,
+            )
+            .unwrap();
+        assert_eq!(cited(&report), vec![("LEY-29733", "40")]);
+
+        // A norm written out by kind and number is the one the catalog lists under that
+        // number: D.S. 004-2019-TR is not the D.S. 004-2019-JUS the index holds.
+        let report = store
+            .verify_citations("Conforme al artículo 4 del Decreto Supremo N° 004-2019-TR.")
+            .unwrap();
+        assert!(cited(&report).is_empty() && report.issues.is_empty());
+        assert_eq!(report.unchecked.len(), 1);
+        assert_eq!(report.unchecked[0].reason, "norm_not_in_index");
+        let report = store
+            .verify_citations("Conforme al artículo 5 del Decreto Supremo N° 004-2019-JUS.")
+            .unwrap();
+        assert_eq!(cited(&report), vec![("DS-004-2019-JUS", "5")]);
 
         // The tools say the same thing.
         let call = |tool: &str, args: serde_json::Value| -> serde_json::Value {
@@ -705,6 +781,18 @@ mod tests {
         let article = call("get_article", json!({"law": "Decreto Legislativo 9999", "article": "1"}));
         assert_eq!(article["reason"], "norm_not_listed");
         assert_eq!((article["last_number"].as_i64(), article["as_of"].as_str()), (Some(1700), Some("2026-12-14")));
+        // A failure that is not about the norm stays a failure.
+        let response = handle_request(
+            &store,
+            &json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                    "params": {"name": "get_article", "arguments": {"law": "Ley 29733", "article": " "}}}),
+        )
+        .unwrap();
+        assert!(!response.to_string().contains("norm_without_text"));
+        // A number the catalog cannot settle gets an answer too, not an error.
+        let article = call("get_article", json!({"law": "Decreto Legislativo 1300", "article": "1"}));
+        assert_eq!((article["status"].as_str(), article["reason"].as_str()), (Some("unverifiable"), Some("norm_not_in_index")));
+        assert_eq!(call("resolve_norm", json!({"query": "Decreto Legislativo 1300"}))["catalog"]["status"], "undetermined");
 
         // Coverage counts every indexed norm, including the ones SPIJ's listing did not bring.
         let coverage = store.coverage().unwrap();
@@ -733,7 +821,14 @@ mod tests {
             }
         );
         // A law passed after the catalog was fetched is not one that does not exist.
-        assert_eq!(store.catalog_lookup("Ley 33550"), CatalogLookup::Unknown);
+        assert_eq!(
+            store.catalog_lookup("Ley 33550"),
+            CatalogLookup::Undetermined {
+                kind: "LEY".to_string(),
+                number: "33550".to_string(),
+                as_of: "2026-12-14".to_string(),
+            }
+        );
         let _ = std::fs::remove_file(db_path);
     }
 
@@ -745,6 +840,12 @@ mod tests {
         assert_eq!(store.catalog_lookup("Ley 30933"), CatalogLookup::Unknown);
         assert!(store.get_article("Ley 30933", "5").is_err());
         assert!(store.coverage().is_err());
+        // Without a catalog, a norm written out by kind and number is not looked up at all.
+        let report = store
+            .verify_citations("Conforme al artículo 4 del Decreto Supremo N° 004-2019-TR.")
+            .unwrap();
+        assert!(cited(&report).is_empty() && report.issues.is_empty());
+        assert_eq!(report.unchecked[0].reason, "norm_not_identified");
         let _ = std::fs::remove_file(db_path);
     }
 }

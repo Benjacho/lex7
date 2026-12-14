@@ -56,6 +56,8 @@ const LEY_NUMBERING: &str = "LEY";
 const GROWING_SERIES_MARGIN: i64 = 1000;
 /// The share of its numbers a series must hold for its last one to be taken as its end.
 const DENSE_SERIES: f64 = 0.9;
+/// A year's numbering with fewer norms than this says nothing about where it ends.
+const YEARLY_SERIES_MIN: i64 = 10;
 /// How long after a year ends its last norms may take to reach SPIJ's listing.
 const LISTING_LAG: &str = "-60 days";
 
@@ -77,9 +79,35 @@ pub enum CatalogLookup {
         last_number: i64,
         as_of: String,
     },
-    /// The name carries no kind and number, or the catalog cannot tell: a kind it does not
-    /// hold, a number missing inside its series, or one a newer norm may have taken.
+    /// The name carries a kind and number the catalog cannot settle: a kind it does not hold in
+    /// full, a number missing inside its numbering (a norm SPIJ does not list), or one a newer
+    /// norm may have taken since `as_of`.
+    Undetermined {
+        kind: String,
+        number: String,
+        as_of: String,
+    },
+    /// The name carries no kind and number, or the index has no catalog.
     Unknown,
+}
+
+impl CatalogLookup {
+    /// Whether the name is the kind and number of a decree. No other norm goes by those, so
+    /// the catalog's answer is final. A law's number is also how people cite the text that
+    /// consolidates it ("Ley 27444" for its TUO), so a law not in the index is still looked up
+    /// by name.
+    pub fn names_a_decree(&self) -> bool {
+        let kind = match self {
+            CatalogLookup::Listed(found) => found.first().map(|norm| norm.kind.as_str()),
+            CatalogLookup::NotListed { kind, .. } | CatalogLookup::Undetermined { kind, .. } => {
+                Some(kind.as_str())
+            }
+            CatalogLookup::Unknown => None,
+        };
+        kind.is_some_and(|kind| {
+            [DECRETO_SUPREMO, DECRETO_URGENCIA, DECRETO_LEGISLATIVO].contains(&kind)
+        })
+    }
 }
 
 /// A kind and number read from a text, with the kinds the number may be filed under.
@@ -160,6 +188,14 @@ fn designations(text: &str) -> Vec<Designation> {
             {
                 continue;
             }
+            // "la Ley 2015-2016" names a span of years, not the law 2015.
+            let mut after = text[whole.end()..].chars();
+            if number.as_str().chars().all(|c| c.is_ascii_digit())
+                && matches!(after.next(), Some('-' | '–'))
+                && after.next().is_some_and(|c| c.is_ascii_digit())
+            {
+                continue;
+            }
             found.push(Designation {
                 kinds,
                 number: number.as_str().to_string(),
@@ -172,17 +208,31 @@ fn designations(text: &str) -> Vec<Designation> {
     found
 }
 
-/// The norm a name designates. "Reglamento de la Ley 29733" and "TUO de la Ley 27444" name
-/// another norm than the law they mention, so that mention is skipped.
+/// The norm a name designates: the kind and number the name starts with ("Ley N° 29733, Ley de
+/// Protección de Datos Personales"), or the ones that follow the title of a law or code as its
+/// own number ("Código Procesal Constitucional de 2004, Ley 28237"). A name that carries a
+/// number anywhere else names something else: "Reglamento de la Ley de Seguridad y Salud en el
+/// Trabajo, Ley 29783", "Decreto Supremo que reglamenta la Ley 29783", "Ley que modifica la
+/// Ley 29733".
 fn designation(name: &str) -> Option<Designation> {
-    static DERIVED: OnceLock<Regex> = OnceLock::new();
-    let derived = DERIVED.get_or_init(|| {
-        Regex::new(r"(?:reglamento|tuo|texto unico ordenado)(?: de la| del| de)?\s*$")
-            .expect("valid pattern")
+    static SHAPES: OnceLock<(Regex, Regex)> = OnceLock::new();
+    let (lead, titled) = SHAPES.get_or_init(|| {
+        (
+            Regex::new(r"^(?:el|la|del|de la|al|a la)?$").expect("valid pattern"),
+            Regex::new(r"^(?:el |la )?(?:nuevo |nueva )?(?:codigo|ley)\b").expect("valid pattern"),
+        )
     });
-    designations(name)
-        .into_iter()
-        .find(|d| !derived.is_match(&normalize_text(&name[..d.start])))
+    let first = designations(name).into_iter().next()?;
+    let before = &name[..first.start];
+    let head = normalize_text(before);
+    let head = head.trim();
+    let own_number = before.trim_end().ends_with([',', '('])
+        && titled.is_match(head)
+        && !head.starts_with("ley que ")
+        && !["reglamento", "tuo", "t u o", "texto unico"]
+            .iter()
+            .any(|derived| head.contains(derived));
+    (lead.is_match(head) || own_number).then_some(first)
 }
 
 /// Where a designation that follows an article mention directly sits in the text after it:
@@ -394,9 +444,17 @@ pub(crate) fn ingest_catalog(tx: &Transaction<'_>, dir: &Path) -> Result<()> {
 }
 
 impl LexStore {
-    /// The kinds the catalog walked in full. Empty for an index built without a catalog.
+    /// Whether the index was built with a catalog.
+    pub(crate) fn has_catalog(&self) -> bool {
+        !self.catalog_kinds().is_empty()
+    }
+
+    /// The kinds the catalog walked in full, in both of SPIJ's sets. Empty for an index built
+    /// without a catalog.
     fn catalog_kinds(&self) -> HashSet<String> {
-        let Ok(mut stmt) = self.conn.prepare("SELECT DISTINCT kind FROM catalog_kinds") else {
+        let Ok(mut stmt) = self.conn.prepare(
+            "SELECT kind FROM catalog_kinds GROUP BY kind HAVING count(DISTINCT fund) = 2",
+        ) else {
             return HashSet::new();
         };
         stmt.query_map([], |r| r.get::<_, String>(0))
@@ -429,32 +487,38 @@ impl LexStore {
         if !found.is_empty() {
             return Ok(CatalogLookup::Listed(found));
         }
+        let as_of = self.catalog_fetched_at().unwrap_or_default();
+        let undetermined = CatalogLookup::Undetermined {
+            kind: kinds[0].to_string(),
+            number: number.to_string(),
+            as_of: as_of.clone(),
+        };
         if !kinds.iter().all(|kind| covered.contains(*kind)) {
-            return Ok(CatalogLookup::Unknown);
+            return Ok(undetermined);
         }
         // Every numbering the number could belong to must have ended before it.
         let mut last_number = None;
         let mut checked = HashSet::new();
         for kind in kinds {
             let Some((series, seq)) = series_of(kind, number) else {
-                return Ok(CatalogLookup::Unknown);
+                return Ok(undetermined);
             };
             if !checked.insert(series.clone()) {
                 continue;
             }
             let Some(last) = self.series_ended_before(&series, seq)? else {
-                return Ok(CatalogLookup::Unknown);
+                return Ok(undetermined);
             };
             last_number.get_or_insert(last);
         }
         let Some(last_number) = last_number else {
-            return Ok(CatalogLookup::Unknown);
+            return Ok(undetermined);
         };
         Ok(CatalogLookup::NotListed {
             kind: kinds[0].to_string(),
             number: number.to_string(),
             last_number,
-            as_of: self.catalog_fetched_at().unwrap_or_default(),
+            as_of,
         })
     }
 
@@ -507,14 +571,27 @@ impl LexStore {
             params![LISTING_LAG],
             |r| r.get(0),
         )?;
+        // SPIJ's listing of a year often stops early (a sector renamed, a year loaded in part):
+        // its last number marks the end only if the listing reaches the last months of the year.
+        let latest: Option<String> = self.conn.query_row(
+            "SELECT max(published) FROM norms WHERE series = ?1",
+            params![series],
+            |r| r.get(0),
+        )?;
+        let reaches_year_end =
+            latest.is_some_and(|day| day.as_str() >= format!("{year}-11-01").as_str());
         let ended = closed_before.is_some_and(|open_year| year < open_year)
+            && last >= YEARLY_SERIES_MIN
+            && reaches_year_end
             && dense(held(1)?, last)
-            && seq > last + (last / 10).max(3);
+            && seq > last + (last / 5).max(5);
         Ok(ended.then_some(last))
     }
 
-    /// The norms filed under a number, best first: the one with text, then the number as
-    /// written, then the norm itself ahead of its errata, then the earliest publication.
+    /// The norms filed under a number, best first: the number as written, then the one with
+    /// text, then the norm itself ahead of its errata, then SPIJ's current set ahead of its
+    /// historical one (it files many norms in both, so the first is `historico` only when the
+    /// norm is in no other), then the earliest publication.
     fn catalog_norms(&self, kinds: &[&str], number: &str) -> Result<Vec<CatalogNorm>> {
         // Found by the number as written, or by its place in its numbering: "055-1999-EF" is
         // listed as "055-99-EF", and "019-90-ICTI" as "019-90-ICTI-IND".
@@ -533,7 +610,7 @@ impl LexStore {
         let mut stmt = self.conn.prepare(
             "SELECT spij_id, kind, number, title, published, issuer, fund, level, law_id
              FROM norms WHERE number_key = ?1 OR (seq = ?2 AND series IN (?3, ?4))
-             ORDER BY level DESC, number_key != ?1, title LIKE 'Fe de Erratas%', published IS NULL, published, spij_id",
+             ORDER BY number_key != ?1, level DESC, title LIKE 'Fe de Erratas%', fund = 'historico', published IS NULL, published, spij_id",
         )?;
         let rows = stmt.query_map(params![key, seq, series[0], series[1]], |r| {
             let spij_id: String = r.get(0)?;
@@ -744,9 +821,22 @@ mod tests {
     fn a_norm_that_only_mentions_another_is_not_that_other() {
         assert_eq!(read("Reglamento de la Ley N° 29733"), None);
         assert_eq!(read("TUO de la Ley 27444"), None);
+        // Only the kind and number a name starts with are read as its own.
+        assert_eq!(read("TUO de la Ley 27444, D.S. 004-2019-JUS"), None);
+        assert_eq!(read("Decreto Supremo que reglamenta la Ley 29783"), None);
+        assert_eq!(read("Ley que modifica la Ley 29733"), None);
         assert_eq!(
-            read("TUO de la Ley 27444, D.S. 004-2019-JUS"),
-            Some((DECRETO_SUPREMO, "004-2019-JUS".to_string()))
+            read("Reglamento de la Ley de Seguridad y Salud en el Trabajo, Ley 29783"),
+            None
+        );
+        assert_eq!(read("Ley que modifica la Ley 29733, Ley 31814"), None);
+        assert_eq!(
+            read("Ley de Contrataciones del Estado (Ley 30225)"),
+            Some((LEY, "30225".to_string()))
+        );
+        assert_eq!(
+            read("la Ley N° 29733, Ley de Protección de Datos Personales"),
+            Some((LEY, "29733".to_string()))
         );
         assert_eq!(read("Ley Orgánica del Poder Judicial"), None);
         assert_eq!(read("Código Civil"), None);
