@@ -84,7 +84,9 @@ Teams that need on-premise or air-gapped deployment can sync the SHA-256-verifie
 
 ## Attribution, Disclaimer & License
 
-- **Code:** Licensed under the [MIT License](LICENSE).
+- **Open-Core License:**
+  - **Core engine, local MCP server & public benchmark:** [MIT License](crates/LICENSE).
+  - **Hosted web platform, multitenant workspace & private auditor:** [GNU AGPLv3](apps/web/LICENSE). Commercial licenses are available for teams seeking proprietary, white-label, or on-premise enterprise deployments without AGPLv3 copyleft obligations.
 - **Legal Texts:** Official Peruvian statutory texts (MINJUSDH SPIJ and Congreso SPLey) are in the public domain under **Decreto Legislativo N.° 822, Art. 9**.
 - **Open Research Foundation:** Grounded on the formal verification work and open datasets of [`crafter-research/leyes-pe`](https://github.com/crafter-research/leyes-pe) (MIT License, Crafter Research).
 - **Disclaimer:** `lex7` is a deterministic legal verification and engineering tool; it does not constitute legal advice or replace review by a licensed attorney.

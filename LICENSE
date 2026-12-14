@@ -1,26 +1,24 @@
-MIT License
+lex7 Open-Core Dual License
 
-Copyright (c) 2026 lex7 contributors
+Copyright (c) 2026 Benjamin Flores / lex7
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+This repository is licensed under an Open-Core model:
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+1. Core Engine, Local MCP CLI & Public Benchmark (`crates/`, `data/bench/`):
+   Licensed under the MIT License. See `crates/LICENSE` for the full text.
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+2. Hosted Web Platform, Multitenant Workspace & SaaS (`apps/web/`):
+   Licensed under the GNU Affero General Public License v3.0 (AGPL-3.0-only).
+   See `apps/web/LICENSE` for the full text.
+
+   Commercial License Option:
+   If you wish to host, embed, white-label, or deploy `apps/web/` in a
+   proprietary, closed-source, or internal enterprise environment without the
+   copyleft obligations of the GNU AGPLv3, a commercial license is available.
+   Contact: https://github.com/Benjacho/lex7
 
 ---
+
 Attribution & Statutory Data Notice:
 - Built on top of verified Peruvian statutory snapshots and open datasets from
   `leyes-pe` (https://github.com/crafter-research/leyes-pe, MIT License,
