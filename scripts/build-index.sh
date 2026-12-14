@@ -10,6 +10,11 @@
 # The index also holds the norm catalog pinned in data/catalog/catalog.lock: every norm SPIJ
 # lists, so it can tell a norm it has no text for from one that does not exist. Set CATALOG_DIR
 # to a directory scripts/spij-catalog.py wrote to build with that catalog instead.
+#
+# It also holds the texts pinned in data/texts/texts.lock: norms leyes-pe lacks, read from SPIJ
+# by scripts/spij-texts.py. Set TEXTS_DIR to a directory that script wrote to build with those
+# instead. With texts, <out-dir>/base.sqlite is the index of leyes-pe alone, which is what the
+# preregistered benchmark is drawn from.
 set -euo pipefail
 
 REF="${1:?usage: build-index.sh <leyes-pe-ref> <out-dir>}"
@@ -75,5 +80,29 @@ if [ -n "${CATALOG_DIR:-}" ]; then
   CATALOG_ARGS=(--catalog "$CATALOG_DIR")
 fi
 
+TEXTS_LOCK="$ROOT_DIR/data/texts/texts.lock"
+if [ -z "${TEXTS_DIR:-}" ] && [ -f "$TEXTS_LOCK" ]; then
+  # shellcheck source=../data/texts/texts.lock
+  . "$TEXTS_LOCK"
+  TEXTS_DIR="$OUT/texts"
+  mkdir -p "$TEXTS_DIR"
+  echo "Downloading the texts $TEXTS_TAG..."
+  curl -fsSL --retry 3 -o "$TEXTS_DIR/spij-texts.jsonl" "$TEXTS_URL"
+  cp "$ROOT_DIR/data/texts/spij-texts.manifest.json" "$TEXTS_DIR/"
+fi
+
+TEXTS_ARGS=()
+rm -f "$OUT/base.sqlite"
+if [ -n "${TEXTS_DIR:-}" ]; then
+  expected="$(grep -o '"articles_sha256": *"[0-9a-f]*"' "$TEXTS_DIR/spij-texts.manifest.json" | grep -o '[0-9a-f]\{64\}' || true)"
+  actual="$(sha256_of "$TEXTS_DIR/spij-texts.jsonl")"
+  if [ -z "$expected" ] || [ "$actual" != "$expected" ]; then
+    echo "Checksum mismatch for the texts: their manifest says '${expected}', got $actual" >&2
+    exit 1
+  fi
+  TEXTS_ARGS=(--texts "$TEXTS_DIR")
+  $LEX7_MCP ingest --snapshot "$SNAP" --articles "$ARTICLES" --out "$OUT/base.sqlite" > /dev/null
+fi
+
 $LEX7_MCP ingest --snapshot "$SNAP" --articles "$ARTICLES" ${CATALOG_ARGS[@]+"${CATALOG_ARGS[@]}"} \
-  --out "$OUT/lex7.sqlite" | tee "$OUT/meta.json"
+  ${TEXTS_ARGS[@]+"${TEXTS_ARGS[@]}"} --out "$OUT/lex7.sqlite" | tee "$OUT/meta.json"

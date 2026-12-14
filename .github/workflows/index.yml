@@ -169,6 +169,7 @@ jobs:
           ARTICLES_COUNT: ${{ steps.publish.outputs.articles }}
         run: |
           . data/catalog/catalog.lock
+          if [ -f data/texts/texts.lock ]; then . data/texts/texts.lock; fi
           {
             sed -n '/^#/p' data/index.lock
             echo "INDEX_TAG=$INDEX_TAG"
@@ -178,6 +179,7 @@ jobs:
             echo "LEYES_PE_REF=$LEYES_PE_REF"
             echo "ARTICLES_COUNT=$ARTICLES_COUNT"
             echo "CATALOG_TAG=$CATALOG_TAG"
+            if [ -n "${TEXTS_TAG:-}" ]; then echo "TEXTS_TAG=$TEXTS_TAG"; fi
           } > index.lock.new
           mv index.lock.new data/index.lock
 
