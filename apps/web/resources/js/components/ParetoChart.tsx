@@ -390,25 +390,26 @@ export function IntelligenceChart({
                                 : 'mb-1 text-right font-mono text-[10px] uppercase tracking-wider text-[#1E5631]/85'
                         }
                     >
-                        ↖ Frontera óptima (más preciso, {view === 'speed' ? 'más rápido' : 'más barato'})
+                        Frontera óptima (más preciso, {view === 'speed' ? 'más rápido' : 'más barato'}) ↗
                     </div>
 
                     <div style={{ height }} className="w-full">
                         <ResponsiveContainer width="100%" height="100%">
-                            <ComposedChart margin={{ top: 22, right: 36, bottom: 28, left: 4 }}>
+                            <ComposedChart margin={{ top: 24, right: 28, bottom: 28, left: 4 }}>
                                 <CartesianGrid stroke={gridColor} strokeDasharray="2 3" />
                                 <XAxis
                                     type="number"
                                     dataKey="x"
                                     domain={[0, maxX]}
+                                    reversed
                                     tickFormatter={(v) => (view === 'cost' ? `$${v}` : `${v}s`)}
                                     tick={{ fill: axisColor, fontSize: 11, fontFamily: 'JetBrains Mono' }}
                                     stroke={gridColor}
                                     label={{
                                         value:
                                             view === 'speed'
-                                                ? 'Tiempo mediano por consulta (segundos · menor es mejor)'
-                                                : 'Costo por 100 consultas (USD · menor es mejor)',
+                                                ? 'Tiempo mediano por consulta (s · más rápido hacia la derecha →)'
+                                                : 'Costo por 100 consultas (USD · más barato hacia la derecha →)',
                                         position: 'bottom',
                                         offset: 8,
                                         fill: axisColor,
@@ -509,25 +510,26 @@ export function IntelligenceChart({
                                             (pt.onFrontier && pt.y >= 80) ||
                                             (pt.mode === 'web_search' && pt.y >= 50);
 
-                                        let dx = 10;
+                                        // X-axis is reversed (cheaper/faster on the right -> top-right is optimal)
+                                        let dx = -10;
                                         let dy = 4;
-                                        let anchor: 'start' | 'middle' | 'end' = 'start';
+                                        let anchor: 'start' | 'middle' | 'end' = 'end';
                                         if (pt.y >= 99) {
                                             dx = 0;
                                             dy = -12;
                                             anchor = 'middle';
                                         } else if (pt.y >= 94 && pt.x < 1.5) {
-                                            dx = 10;
+                                            dx = -10;
                                             dy = 12;
-                                            anchor = 'start';
-                                        } else if (pt.mode === 'lex7_mcp' && pt.x < 1.5) {
-                                            dx = 10;
-                                            dy = 15;
-                                            anchor = 'start';
-                                        } else if (pt.x > maxX * 0.72) {
-                                            dx = -11;
-                                            dy = 4;
                                             anchor = 'end';
+                                        } else if (pt.mode === 'lex7_mcp' && pt.x < 1.5) {
+                                            dx = -10;
+                                            dy = 15;
+                                            anchor = 'end';
+                                        } else if (pt.x > maxX * 0.65) {
+                                            dx = 10;
+                                            dy = 4;
+                                            anchor = 'start';
                                         }
 
                                         return (
