@@ -7,9 +7,9 @@
 # ARTICLES_URL and ARTICLES_SHA256 to say where they are. Writes <out-dir>/lex7.sqlite and
 # <out-dir>/meta.json.
 #
-# CATALOG_DIR, when set, is the directory scripts/spij-catalog.py wrote: the index then also
-# holds every norm SPIJ lists, so it can tell a norm it has no text for from one that does not
-# exist.
+# The index also holds the norm catalog pinned in data/catalog/catalog.lock: every norm SPIJ
+# lists, so it can tell a norm it has no text for from one that does not exist. Set CATALOG_DIR
+# to a directory scripts/spij-catalog.py wrote to build with that catalog instead.
 set -euo pipefail
 
 REF="${1:?usage: build-index.sh <leyes-pe-ref> <out-dir>}"
@@ -52,6 +52,17 @@ for file in \
   data/finding_theorems.json data/theorem_locs.json data/deep_read.json; do
   curl -fsSL --retry 3 -o "$SNAP/$(basename "$file")" "$RAW/$file"
 done
+
+CATALOG_LOCK="$ROOT_DIR/data/catalog/catalog.lock"
+if [ -z "${CATALOG_DIR:-}" ] && [ -f "$CATALOG_LOCK" ]; then
+  # shellcheck source=../data/catalog/catalog.lock
+  . "$CATALOG_LOCK"
+  CATALOG_DIR="$OUT/catalog"
+  mkdir -p "$CATALOG_DIR"
+  echo "Downloading the norm catalog $CATALOG_TAG..."
+  curl -fsSL --retry 3 -o "$CATALOG_DIR/spij-catalog.jsonl" "$CATALOG_URL"
+  cp "$ROOT_DIR/data/catalog/spij-catalog.manifest.json" "$CATALOG_DIR/"
+fi
 
 CATALOG_ARGS=()
 if [ -n "${CATALOG_DIR:-}" ]; then

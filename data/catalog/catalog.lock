@@ -1,0 +1,5 @@
+# Norm catalog the index is built with. scripts/spij-catalog.py writes the catalog and
+# spij-catalog.manifest.json, which sits beside this file and holds the catalog's SHA-256. The
+# catalog itself is a release asset: scripts/build-index.sh downloads and verifies it.
+CATALOG_TAG=catalog-2026-12-14
+CATALOG_URL=https://github.com/Benjacho/lex7/releases/download/catalog-2026-12-14/spij-catalog.jsonl
