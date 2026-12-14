@@ -1,0 +1,74 @@
+{
+  "source": "MINJUSDH SPIJ (https://spij.minjus.gob.pe), search listing",
+  "fetched_at": "2026-12-14",
+  "norms": 80065,
+  "sha256": "35e7ce5027e5174e3b62c27a0dab0d0e0d06e8fd77a908b2f768502775141960",
+  "kinds": [
+    {
+      "kind": "DECRETO DE URGENCIA",
+      "fund": "vigente",
+      "declared": 1741,
+      "fetched": 1741
+    },
+    {
+      "kind": "DECRETO LEGISLATIVO",
+      "fund": "vigente",
+      "declared": 1713,
+      "fetched": 1713
+    },
+    {
+      "kind": "DECRETO LEY",
+      "fund": "vigente",
+      "declared": 7793,
+      "fetched": 7793
+    },
+    {
+      "kind": "DECRETO SUPREMO",
+      "fund": "vigente",
+      "declared": 37272,
+      "fetched": 37272
+    },
+    {
+      "kind": "LEY",
+      "fund": "vigente",
+      "declared": 16985,
+      "fetched": 16985
+    },
+    {
+      "kind": "LEY ORGANICA",
+      "fund": "vigente",
+      "declared": 16,
+      "fetched": 16
+    },
+    {
+      "kind": "DECRETO DE URGENCIA",
+      "fund": "historico",
+      "declared": 543,
+      "fetched": 543
+    },
+    {
+      "kind": "DECRETO LEGISLATIVO",
+      "fund": "historico",
+      "declared": 340,
+      "fetched": 340
+    },
+    {
+      "kind": "DECRETO LEY",
+      "fund": "historico",
+      "declared": 5039,
+      "fetched": 5039
+    },
+    {
+      "kind": "DECRETO SUPREMO",
+      "fund": "historico",
+      "declared": 3455,
+      "fetched": 3455
+    },
+    {
+      "kind": "LEY",
+      "fund": "historico",
+      "declared": 5168,
+      "fetched": 5168
+    }
+  ]
+}
