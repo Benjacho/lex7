@@ -1,0 +1,8 @@
+# Prebuilt legal index served in production. scripts/fetch-index.sh downloads and verifies it;
+# .github/workflows/index.yml rewrites this file when it publishes a new index.
+INDEX_TAG=index-2026-12-13
+INDEX_URL=https://github.com/Benjacho/lex7/releases/download/index-2026-12-13/lex7.sqlite
+INDEX_SHA256=52f98201444548aac29c759e6de781897330727934ffb0e2b7c7e87520a10fa6
+LEYES_PE_REPO=crafter-research/leyes-pe
+LEYES_PE_REF=v0.3.0
+ARTICLES_COUNT=10966

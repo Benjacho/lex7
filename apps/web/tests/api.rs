@@ -9,6 +9,15 @@ async fn the_api_reports_laravels_version(app: Application) {
 }
 
 #[laravel::test]
+async fn the_api_reports_which_index_it_serves(app: Application) {
+    app.get("/api/v1/meta")
+        .await
+        .assert_ok()
+        .assert_json_path("laws_count", 85)
+        .assert_json_path_where("index_tag", |tag: String| tag.starts_with("index-"));
+}
+
+#[laravel::test]
 async fn the_api_verifies_peruvian_articles_and_catches_repealed_ones(app: Application) {
     app.get("/api/v1/articles/DS-055-99-EF/34-A")
         .await

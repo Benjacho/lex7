@@ -39,6 +39,15 @@ pub fn bench_dir() -> PathBuf {
     PathBuf::from("data/bench")
 }
 
+/// Release tag of the index pinned in `data/index.lock`, so a deploy can be matched to the
+/// index it serves. A hand-built local database may differ from the pin.
+pub fn index_tag() -> Option<String> {
+    let lock = fs::read_to_string(db_path().parent()?.join("index.lock")).ok()?;
+    lock.lines()
+        .find_map(|line| line.strip_prefix("INDEX_TAG="))
+        .map(|tag| tag.trim().to_string())
+}
+
 pub fn snapshot_meta_value() -> Value {
     match open_store().and_then(|s| Ok(s.meta()?)) {
         Ok(m) => serde_json::to_value(m).unwrap_or_else(|_| fallback_meta()),

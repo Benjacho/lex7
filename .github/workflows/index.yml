@@ -1,0 +1,204 @@
+name: index
+
+# Rebuilds the legal index from a leyes-pe release, refuses it if it would regress production,
+# publishes it as a release, and pins it in data/index.lock so the push redeploys the site.
+
+on:
+  schedule:
+    - cron: "30 14 * * *" # 09:30 in Lima, after the leyes-pe morning run
+  workflow_dispatch:
+    inputs:
+      leyes_pe_ref:
+        description: "leyes-pe release tag or commit to build from (empty: latest release)"
+        required: false
+        default: ""
+      leyes_pe_repo:
+        description: "Repository to read it from"
+        required: false
+        default: "crafter-research/leyes-pe"
+      articles_url:
+        description: "URL of leyes-pe-articulos.jsonl, when the ref is a commit without a release"
+        required: false
+        default: ""
+      articles_sha256:
+        description: "SHA-256 of that file (required with articles_url)"
+        required: false
+        default: ""
+      allow_benchmark_drift:
+        description: "Accept an index that changes the preregistered benchmark files"
+        type: boolean
+        default: false
+      publish:
+        description: "Publish and deploy (off: build and check only)"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: index
+  cancel-in-progress: false
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  SITE_URL: ${{ vars.LEX7_SITE_URL || 'https://lex7-production-steblp.laravel.cloud' }}
+
+jobs:
+  detect:
+    name: Detect
+    runs-on: ubuntu-latest
+    outputs:
+      ref: ${{ steps.pick.outputs.ref }}
+      repo: ${{ steps.pick.outputs.repo }}
+      run: ${{ steps.pick.outputs.run }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Pick the leyes-pe ref to build
+        id: pick
+        env:
+          INPUT_REF: ${{ inputs.leyes_pe_ref }}
+          INPUT_REPO: ${{ inputs.leyes_pe_repo }}
+        run: |
+          . data/index.lock
+          repo="${INPUT_REPO:-crafter-research/leyes-pe}"
+          ref="$INPUT_REF"
+          if [ -z "$ref" ]; then
+            ref="$(gh release view --repo "$repo" --json tagName --jq .tagName)"
+          fi
+
+          run=true
+          if [ "$GITHUB_EVENT_NAME" = "schedule" ]; then
+            blocked="$(gh issue list --repo "$GITHUB_REPOSITORY" --state all --search "\"Index build blocked: leyes-pe $ref\" in:title" --json number --jq length)"
+            if [ "$repo" = "$LEYES_PE_REPO" ] && [ "$ref" = "$LEYES_PE_REF" ]; then
+              echo "leyes-pe $ref is already the pinned index." >> "$GITHUB_STEP_SUMMARY"
+              run=false
+            elif [ "$blocked" != "0" ]; then
+              echo "leyes-pe $ref was already rejected; see the open issue." >> "$GITHUB_STEP_SUMMARY"
+              run=false
+            fi
+          fi
+
+          {
+            echo "ref=$ref"
+            echo "repo=$repo"
+            echo "run=$run"
+          } >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build, check and publish
+    needs: detect
+    if: needs.detect.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    env:
+      LEYES_PE_REF: ${{ needs.detect.outputs.ref }}
+      LEYES_PE_REPO: ${{ needs.detect.outputs.repo }}
+      ARTICLES_URL: ${{ inputs.articles_url }}
+      ARTICLES_SHA256: ${{ inputs.articles_sha256 }}
+      ALLOW_BENCHMARK_DRIFT: ${{ inputs.allow_benchmark_drift && '1' || '0' }}
+      LEX7_MCP: target/release/lex7-mcp
+      LEX7_BENCH: target/release/lex7-bench
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build the ingest and benchmark tools
+        run: cargo build --release -p lex7-mcp -p lex7-bench
+
+      - name: Build the index
+        run: scripts/build-index.sh "$LEYES_PE_REF" out
+
+      - name: Check the index against production
+        id: gate
+        shell: bash
+        run: |
+          {
+            echo '```'
+            scripts/index-gate.sh out/lex7.sqlite out/meta.json
+            echo '```'
+          } 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Record a rejected release
+        if: failure() && steps.gate.conclusion == 'failure' && github.event_name == 'schedule'
+        run: |
+          gh issue create --repo "$GITHUB_REPOSITORY" \
+            --title "Index build blocked: leyes-pe $LEYES_PE_REF" \
+            --body "The scheduled index build from \`$LEYES_PE_REPO\` \`$LEYES_PE_REF\` failed the production checks, so the site keeps serving the pinned index. Details: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID
+
+          The schedule skips this release while this issue exists. To retry it, run the \`index\` workflow by hand."
+
+      - name: Publish the index as a release
+        id: publish
+        if: github.event_name == 'schedule' || inputs.publish
+        run: |
+          day="$(date -u +%Y-%m-%d)"
+          tag="index-$day"
+          if gh release view "$tag" > /dev/null 2>&1; then
+            tag="$tag-$GITHUB_RUN_NUMBER"
+          fi
+
+          cd out
+          sha256sum lex7.sqlite > SHA256SUMS.txt
+          sha="$(cut -d' ' -f1 SHA256SUMS.txt)"
+          articles="$(jq .articles_count meta.json)"
+          laws="$(jq .laws_count meta.json)"
+
+          gh release create "$tag" lex7.sqlite SHA256SUMS.txt \
+            --target "$GITHUB_SHA" \
+            --title "Legal index $day" \
+            --notes "Prebuilt lex7 SQLite FTS5 index: $laws laws, $articles articles. Built from \`$LEYES_PE_REPO\` \`$LEYES_PE_REF\` by the [index workflow]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID). Verify with \`sha256sum -c SHA256SUMS.txt\`."
+
+          {
+            echo "tag=$tag"
+            echo "sha=$sha"
+            echo "articles=$articles"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Pin the new index
+        if: steps.publish.outcome == 'success'
+        env:
+          INDEX_TAG: ${{ steps.publish.outputs.tag }}
+          INDEX_SHA256: ${{ steps.publish.outputs.sha }}
+          ARTICLES_COUNT: ${{ steps.publish.outputs.articles }}
+        run: |
+          {
+            sed -n '/^#/p' data/index.lock
+            echo "INDEX_TAG=$INDEX_TAG"
+            echo "INDEX_URL=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$INDEX_TAG/lex7.sqlite"
+            echo "INDEX_SHA256=$INDEX_SHA256"
+            echo "LEYES_PE_REPO=$LEYES_PE_REPO"
+            echo "LEYES_PE_REF=$LEYES_PE_REF"
+            echo "ARTICLES_COUNT=$ARTICLES_COUNT"
+          } > index.lock.new
+          mv index.lock.new data/index.lock
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/index.lock
+          git commit -m "Pin legal index $INDEX_TAG (leyes-pe $LEYES_PE_REF)"
+          git pull --rebase origin "$GITHUB_REF_NAME"
+          git push origin "HEAD:$GITHUB_REF_NAME"
+
+      - name: Wait for production to serve the new index
+        if: steps.publish.outcome == 'success'
+        env:
+          INDEX_TAG: ${{ steps.publish.outputs.tag }}
+        run: |
+          for attempt in $(seq 1 40); do
+            live="$(curl -fsS --max-time 20 "$SITE_URL/api/v1/meta" | jq -r '.index_tag // empty' || true)"
+            if [ "$live" = "$INDEX_TAG" ]; then
+              echo "Production serves $INDEX_TAG." | tee -a "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            echo "Attempt $attempt: production serves '${live:-unknown}', waiting for $INDEX_TAG..."
+            sleep 30
+          done
+          echo "Production did not pick up $INDEX_TAG within 20 minutes." | tee -a "$GITHUB_STEP_SUMMARY"
+          exit 1

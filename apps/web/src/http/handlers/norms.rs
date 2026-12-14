@@ -39,9 +39,10 @@ pub struct VerifyInput {
 
 pub async fn meta() -> laravel::Result<Json<serde_json::Value>> {
     let db = lex7::open_store()?;
-    let meta = db.meta()?;
+    let mut meta = serde_json::to_value(db.meta()?)?;
+    meta["index_tag"] = lex7::index_tag().into();
 
-    Ok(Json(serde_json::to_value(meta)?))
+    Ok(Json(meta))
 }
 
 pub async fn resolve(

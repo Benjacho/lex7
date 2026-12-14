@@ -1,0 +1,6 @@
+# Articles every published index must resolve as in force: one "<law> <article>" per line.
+# Add a line whenever a parsing bug is fixed, so a later snapshot cannot bring it back.
+CON-1993 1
+DL-957 TP-VI
+DL-957 TP-VII
+DL-957 TP-VIII
