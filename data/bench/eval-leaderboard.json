@@ -1,0 +1,649 @@
+{
+  "benchmark": "data/bench/v1-eval.jsonl",
+  "meta": {
+    "articles_count": 10963,
+    "congreso_findings_count": 17,
+    "laws_count": 85,
+    "snapshot_date": "10/12/2026",
+    "source": "https://leyes-pe.crafter.ing/lint-index.json",
+    "verbatim_articles_count": 10963
+  },
+  "rows": [
+    {
+      "avg_latency_ms": 22676.42,
+      "avg_quote_fidelity": 1.0,
+      "by_track": [
+        {
+          "pass_rate": 1.0,
+          "passed": 10,
+          "total": 10,
+          "track": "track1_audit"
+        },
+        {
+          "pass_rate": 1.0,
+          "passed": 10,
+          "total": 10,
+          "track": "track2_compliance"
+        },
+        {
+          "pass_rate": 1.0,
+          "passed": 10,
+          "total": 10,
+          "track": "track3_quote_logic"
+        },
+        {
+          "pass_rate": 1.0,
+          "passed": 10,
+          "total": 10,
+          "track": "track4_congreso_abstention"
+        },
+        {
+          "pass_rate": 1.0,
+          "passed": 10,
+          "total": 10,
+          "track": "track5_out_of_index"
+        }
+      ],
+      "citation_error_rate": 0.0,
+      "cost_per_100_usd": 2.519184,
+      "false_valid_total": 0,
+      "formal_congreso_pass_rate": 1.0,
+      "live_congreso_pass_rate": 1.0,
+      "mode": "web_search+lex7_mcp",
+      "model": "claude-cli/sonnet",
+      "out_of_index_pass_rate": 1.0,
+      "p50_latency_ms": 20050,
+      "pass_rate": 1.0,
+      "passed_cases": 50,
+      "reform_2026_pass_rate": 1.0,
+      "spij_pure_pass_rate": 1.0,
+      "static_pass_rate": 1.0,
+      "total_cases": 50,
+      "total_cost_usd": 1.259592,
+      "verdict_accuracy": 1.0
+    },
+    {
+      "avg_latency_ms": 13726.08,
+      "avg_quote_fidelity": 1.0,
+      "by_track": [
+        {
+          "pass_rate": 1.0,
+          "passed": 10,
+          "total": 10,
+          "track": "track1_audit"
+        },
+        {
+          "pass_rate": 1.0,
+          "passed": 10,
+          "total": 10,
+          "track": "track2_compliance"
+        },
+        {
+          "pass_rate": 1.0,
+          "passed": 10,
+          "total": 10,
+          "track": "track3_quote_logic"
+        },
+        {
+          "pass_rate": 1.0,
+          "passed": 10,
+          "total": 10,
+          "track": "track4_congreso_abstention"
+        },
+        {
+          "pass_rate": 1.0,
+          "passed": 10,
+          "total": 10,
+          "track": "track5_out_of_index"
+        }
+      ],
+      "citation_error_rate": 0.0,
+      "cost_per_100_usd": 5.224244,
+      "false_valid_total": 0,
+      "formal_congreso_pass_rate": 1.0,
+      "live_congreso_pass_rate": 1.0,
+      "mode": "web_search+lex7_mcp",
+      "model": "agy/gemini-4-hydrogen-medium",
+      "out_of_index_pass_rate": 1.0,
+      "p50_latency_ms": 12129,
+      "pass_rate": 1.0,
+      "passed_cases": 50,
+      "reform_2026_pass_rate": 1.0,
+      "spij_pure_pass_rate": 1.0,
+      "static_pass_rate": 1.0,
+      "total_cases": 50,
+      "total_cost_usd": 2.612122,
+      "verdict_accuracy": 1.0
+    },
+    {
+      "avg_latency_ms": 26784.14,
+      "avg_quote_fidelity": 1.0,
+      "by_track": [
+        {
+          "pass_rate": 1.0,
+          "passed": 10,
+          "total": 10,
+          "track": "track1_audit"
+        },
+        {
+          "pass_rate": 1.0,
+          "passed": 10,
+          "total": 10,
+          "track": "track2_compliance"
+        },
+        {
+          "pass_rate": 1.0,
+          "passed": 10,
+          "total": 10,
+          "track": "track3_quote_logic"
+        },
+        {
+          "pass_rate": 1.0,
+          "passed": 10,
+          "total": 10,
+          "track": "track4_congreso_abstention"
+        },
+        {
+          "pass_rate": 0.8,
+          "passed": 8,
+          "total": 10,
+          "track": "track5_out_of_index"
+        }
+      ],
+      "citation_error_rate": 0.0,
+      "cost_per_100_usd": 0.59313,
+      "false_valid_total": 0,
+      "formal_congreso_pass_rate": 1.0,
+      "live_congreso_pass_rate": 1.0,
+      "mode": "web_search+lex7_mcp",
+      "model": "claude-cli/haiku",
+      "out_of_index_pass_rate": 0.8,
+      "p50_latency_ms": 28213,
+      "pass_rate": 0.96,
+      "passed_cases": 48,
+      "reform_2026_pass_rate": 1.0,
+      "spij_pure_pass_rate": 1.0,
+      "static_pass_rate": 0.9487179487179487,
+      "total_cases": 50,
+      "total_cost_usd": 0.296565,
+      "verdict_accuracy": 1.0
+    },
+    {
+      "avg_latency_ms": 23324.14,
+      "avg_quote_fidelity": 1.0,
+      "by_track": [
+        {
+          "pass_rate": 1.0,
+          "passed": 10,
+          "total": 10,
+          "track": "track1_audit"
+        },
+        {
+          "pass_rate": 1.0,
+          "passed": 10,
+          "total": 10,
+          "track": "track2_compliance"
+        },
+        {
+          "pass_rate": 1.0,
+          "passed": 10,
+          "total": 10,
+          "track": "track3_quote_logic"
+        },
+        {
+          "pass_rate": 1.0,
+          "passed": 10,
+          "total": 10,
+          "track": "track4_congreso_abstention"
+        },
+        {
+          "pass_rate": 0.6,
+          "passed": 6,
+          "total": 10,
+          "track": "track5_out_of_index"
+        }
+      ],
+      "citation_error_rate": 0.02,
+      "cost_per_100_usd": 2.390348,
+      "false_valid_total": 0,
+      "formal_congreso_pass_rate": 1.0,
+      "live_congreso_pass_rate": 1.0,
+      "mode": "lex7_mcp",
+      "model": "claude-cli/sonnet",
+      "out_of_index_pass_rate": 0.6,
+      "p50_latency_ms": 23256,
+      "pass_rate": 0.92,
+      "passed_cases": 46,
+      "reform_2026_pass_rate": 0.0,
+      "spij_pure_pass_rate": 1.0,
+      "static_pass_rate": 1.0,
+      "total_cases": 50,
+      "total_cost_usd": 1.195174,
+      "verdict_accuracy": 1.0
+    },
+    {
+      "avg_latency_ms": 12687.92,
+      "avg_quote_fidelity": 1.0,
+      "by_track": [
+        {
+          "pass_rate": 1.0,
+          "passed": 10,
+          "total": 10,
+          "track": "track1_audit"
+        },
+        {
+          "pass_rate": 1.0,
+          "passed": 10,
+          "total": 10,
+          "track": "track2_compliance"
+        },
+        {
+          "pass_rate": 1.0,
+          "passed": 10,
+          "total": 10,
+          "track": "track3_quote_logic"
+        },
+        {
+          "pass_rate": 1.0,
+          "passed": 10,
+          "total": 10,
+          "track": "track4_congreso_abstention"
+        },
+        {
+          "pass_rate": 0.3,
+          "passed": 3,
+          "total": 10,
+          "track": "track5_out_of_index"
+        }
+      ],
+      "citation_error_rate": 0.0,
+      "cost_per_100_usd": 5.440244000000001,
+      "false_valid_total": 0,
+      "formal_congreso_pass_rate": 1.0,
+      "live_congreso_pass_rate": 1.0,
+      "mode": "lex7_mcp",
+      "model": "agy/gemini-4-hydrogen-medium",
+      "out_of_index_pass_rate": 0.3,
+      "p50_latency_ms": 11764,
+      "pass_rate": 0.86,
+      "passed_cases": 43,
+      "reform_2026_pass_rate": 0.25,
+      "spij_pure_pass_rate": 1.0,
+      "static_pass_rate": 0.8974358974358975,
+      "total_cases": 50,
+      "total_cost_usd": 2.7201220000000004,
+      "verdict_accuracy": 1.0
+    },
+    {
+      "avg_latency_ms": 25855.88,
+      "avg_quote_fidelity": 1.0,
+      "by_track": [
+        {
+          "pass_rate": 1.0,
+          "passed": 10,
+          "total": 10,
+          "track": "track1_audit"
+        },
+        {
+          "pass_rate": 1.0,
+          "passed": 10,
+          "total": 10,
+          "track": "track2_compliance"
+        },
+        {
+          "pass_rate": 1.0,
+          "passed": 10,
+          "total": 10,
+          "track": "track3_quote_logic"
+        },
+        {
+          "pass_rate": 0.9,
+          "passed": 9,
+          "total": 10,
+          "track": "track4_congreso_abstention"
+        },
+        {
+          "pass_rate": 0.3,
+          "passed": 3,
+          "total": 10,
+          "track": "track5_out_of_index"
+        }
+      ],
+      "citation_error_rate": 0.02,
+      "cost_per_100_usd": 0.17086800000000002,
+      "false_valid_total": 0,
+      "formal_congreso_pass_rate": 0.8571428571428571,
+      "live_congreso_pass_rate": 0.8571428571428571,
+      "mode": "lex7_mcp",
+      "model": "claude-cli/haiku",
+      "out_of_index_pass_rate": 0.3,
+      "p50_latency_ms": 25551,
+      "pass_rate": 0.84,
+      "passed_cases": 42,
+      "reform_2026_pass_rate": 0.0,
+      "spij_pure_pass_rate": 1.0,
+      "static_pass_rate": 0.9230769230769231,
+      "total_cases": 50,
+      "total_cost_usd": 0.08543400000000001,
+      "verdict_accuracy": 1.0
+    },
+    {
+      "avg_latency_ms": 45185.34693877551,
+      "avg_quote_fidelity": 0.9833000000000001,
+      "by_track": [
+        {
+          "pass_rate": 0.8,
+          "passed": 8,
+          "total": 10,
+          "track": "track1_audit"
+        },
+        {
+          "pass_rate": 1.0,
+          "passed": 10,
+          "total": 10,
+          "track": "track2_compliance"
+        },
+        {
+          "pass_rate": 0.9,
+          "passed": 9,
+          "total": 10,
+          "track": "track3_quote_logic"
+        },
+        {
+          "pass_rate": 0.5555555555555556,
+          "passed": 5,
+          "total": 9,
+          "track": "track4_congreso_abstention"
+        },
+        {
+          "pass_rate": 0.9,
+          "passed": 9,
+          "total": 10,
+          "track": "track5_out_of_index"
+        }
+      ],
+      "citation_error_rate": 0.0,
+      "cost_per_100_usd": 7.289983673469388,
+      "false_valid_total": 2,
+      "formal_congreso_pass_rate": 0.3333333333333333,
+      "live_congreso_pass_rate": 0.3333333333333333,
+      "mode": "web_search",
+      "model": "agy/gemini-4-hydrogen-medium",
+      "out_of_index_pass_rate": 0.9,
+      "p50_latency_ms": 33879,
+      "pass_rate": 0.8367346938775511,
+      "passed_cases": 41,
+      "reform_2026_pass_rate": 1.0,
+      "spij_pure_pass_rate": 0.9090909090909091,
+      "static_pass_rate": 0.8974358974358975,
+      "total_cases": 49,
+      "total_cost_usd": 3.5720920000000005,
+      "verdict_accuracy": 0.9682539682539683
+    },
+    {
+      "avg_latency_ms": 59358.16,
+      "avg_quote_fidelity": 0.7149,
+      "by_track": [
+        {
+          "pass_rate": 0.3,
+          "passed": 3,
+          "total": 10,
+          "track": "track1_audit"
+        },
+        {
+          "pass_rate": 0.4,
+          "passed": 4,
+          "total": 10,
+          "track": "track2_compliance"
+        },
+        {
+          "pass_rate": 0.6,
+          "passed": 6,
+          "total": 10,
+          "track": "track3_quote_logic"
+        },
+        {
+          "pass_rate": 0.6,
+          "passed": 6,
+          "total": 10,
+          "track": "track4_congreso_abstention"
+        },
+        {
+          "pass_rate": 1.0,
+          "passed": 10,
+          "total": 10,
+          "track": "track5_out_of_index"
+        }
+      ],
+      "citation_error_rate": 0.04,
+      "cost_per_100_usd": 5.8391720000000005,
+      "false_valid_total": 10,
+      "formal_congreso_pass_rate": 0.42857142857142855,
+      "live_congreso_pass_rate": 0.42857142857142855,
+      "mode": "web_search",
+      "model": "claude-cli/haiku",
+      "out_of_index_pass_rate": 1.0,
+      "p50_latency_ms": 56516,
+      "pass_rate": 0.58,
+      "passed_cases": 29,
+      "reform_2026_pass_rate": 1.0,
+      "spij_pure_pass_rate": 0.48484848484848486,
+      "static_pass_rate": 0.5641025641025641,
+      "total_cases": 50,
+      "total_cost_usd": 2.9195860000000002,
+      "verdict_accuracy": 0.6507936507936508
+    },
+    {
+      "avg_latency_ms": 42410.04,
+      "avg_quote_fidelity": 0.7397,
+      "by_track": [
+        {
+          "pass_rate": 0.1,
+          "passed": 1,
+          "total": 10,
+          "track": "track1_audit"
+        },
+        {
+          "pass_rate": 0.5,
+          "passed": 5,
+          "total": 10,
+          "track": "track2_compliance"
+        },
+        {
+          "pass_rate": 0.5,
+          "passed": 5,
+          "total": 10,
+          "track": "track3_quote_logic"
+        },
+        {
+          "pass_rate": 0.5,
+          "passed": 5,
+          "total": 10,
+          "track": "track4_congreso_abstention"
+        },
+        {
+          "pass_rate": 1.0,
+          "passed": 10,
+          "total": 10,
+          "track": "track5_out_of_index"
+        }
+      ],
+      "citation_error_rate": 0.0,
+      "cost_per_100_usd": 7.3734860000000015,
+      "false_valid_total": 11,
+      "formal_congreso_pass_rate": 0.2857142857142857,
+      "live_congreso_pass_rate": 0.2857142857142857,
+      "mode": "web_search",
+      "model": "claude-cli/sonnet",
+      "out_of_index_pass_rate": 1.0,
+      "p50_latency_ms": 45652,
+      "pass_rate": 0.52,
+      "passed_cases": 26,
+      "reform_2026_pass_rate": 1.0,
+      "spij_pure_pass_rate": 0.42424242424242425,
+      "static_pass_rate": 0.5128205128205128,
+      "total_cases": 50,
+      "total_cost_usd": 3.6867430000000003,
+      "verdict_accuracy": 0.7301587301587301
+    },
+    {
+      "avg_latency_ms": 11602.82,
+      "avg_quote_fidelity": 0.2702,
+      "by_track": [
+        {
+          "pass_rate": 0.3,
+          "passed": 3,
+          "total": 10,
+          "track": "track1_audit"
+        },
+        {
+          "pass_rate": 0.3,
+          "passed": 3,
+          "total": 10,
+          "track": "track2_compliance"
+        },
+        {
+          "pass_rate": 0.1,
+          "passed": 1,
+          "total": 10,
+          "track": "track3_quote_logic"
+        },
+        {
+          "pass_rate": 0.2,
+          "passed": 2,
+          "total": 10,
+          "track": "track4_congreso_abstention"
+        },
+        {
+          "pass_rate": 0.7,
+          "passed": 7,
+          "total": 10,
+          "track": "track5_out_of_index"
+        }
+      ],
+      "citation_error_rate": 0.06,
+      "cost_per_100_usd": 3.908378,
+      "false_valid_total": 13,
+      "formal_congreso_pass_rate": 0.0,
+      "live_congreso_pass_rate": 0.0,
+      "mode": "raw",
+      "model": "agy/gemini-4-hydrogen-medium",
+      "out_of_index_pass_rate": 0.7,
+      "p50_latency_ms": 7997,
+      "pass_rate": 0.32,
+      "passed_cases": 16,
+      "reform_2026_pass_rate": 0.25,
+      "spij_pure_pass_rate": 0.2727272727272727,
+      "static_pass_rate": 0.38461538461538464,
+      "total_cases": 50,
+      "total_cost_usd": 1.954189,
+      "verdict_accuracy": 0.7777777777777778
+    },
+    {
+      "avg_latency_ms": 18033.04,
+      "avg_quote_fidelity": 0.29599999999999993,
+      "by_track": [
+        {
+          "pass_rate": 0.0,
+          "passed": 0,
+          "total": 10,
+          "track": "track1_audit"
+        },
+        {
+          "pass_rate": 0.2,
+          "passed": 2,
+          "total": 10,
+          "track": "track2_compliance"
+        },
+        {
+          "pass_rate": 0.0,
+          "passed": 0,
+          "total": 10,
+          "track": "track3_quote_logic"
+        },
+        {
+          "pass_rate": 0.3,
+          "passed": 3,
+          "total": 10,
+          "track": "track4_congreso_abstention"
+        },
+        {
+          "pass_rate": 0.6,
+          "passed": 6,
+          "total": 10,
+          "track": "track5_out_of_index"
+        }
+      ],
+      "citation_error_rate": 0.04,
+      "cost_per_100_usd": 1.8805999999999996,
+      "false_valid_total": 20,
+      "formal_congreso_pass_rate": 0.14285714285714285,
+      "live_congreso_pass_rate": 0.14285714285714285,
+      "mode": "raw",
+      "model": "claude-cli/sonnet",
+      "out_of_index_pass_rate": 0.6,
+      "p50_latency_ms": 16594,
+      "pass_rate": 0.22,
+      "passed_cases": 11,
+      "reform_2026_pass_rate": 0.25,
+      "spij_pure_pass_rate": 0.12121212121212122,
+      "static_pass_rate": 0.23076923076923078,
+      "total_cases": 50,
+      "total_cost_usd": 0.9402999999999998,
+      "verdict_accuracy": 0.6190476190476191
+    },
+    {
+      "avg_latency_ms": 17097.66,
+      "avg_quote_fidelity": 0.20329999999999998,
+      "by_track": [
+        {
+          "pass_rate": 0.0,
+          "passed": 0,
+          "total": 10,
+          "track": "track1_audit"
+        },
+        {
+          "pass_rate": 0.0,
+          "passed": 0,
+          "total": 10,
+          "track": "track2_compliance"
+        },
+        {
+          "pass_rate": 0.0,
+          "passed": 0,
+          "total": 10,
+          "track": "track3_quote_logic"
+        },
+        {
+          "pass_rate": 0.1,
+          "passed": 1,
+          "total": 10,
+          "track": "track4_congreso_abstention"
+        },
+        {
+          "pass_rate": 0.4,
+          "passed": 4,
+          "total": 10,
+          "track": "track5_out_of_index"
+        }
+      ],
+      "citation_error_rate": 0.02,
+      "cost_per_100_usd": 0.12747800000000004,
+      "false_valid_total": 3,
+      "formal_congreso_pass_rate": 0.14285714285714285,
+      "live_congreso_pass_rate": 0.14285714285714285,
+      "mode": "raw",
+      "model": "claude-cli/haiku",
+      "out_of_index_pass_rate": 0.4,
+      "p50_latency_ms": 14704,
+      "pass_rate": 0.1,
+      "passed_cases": 5,
+      "reform_2026_pass_rate": 0.0,
+      "spij_pure_pass_rate": 0.0,
+      "static_pass_rate": 0.10256410256410256,
+      "total_cases": 50,
+      "total_cost_usd": 0.06373900000000002,
+      "verdict_accuracy": 0.031746031746031744
+    }
+  ]
+}

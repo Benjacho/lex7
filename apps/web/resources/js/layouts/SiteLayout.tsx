@@ -1,0 +1,118 @@
+import { Link, usePage } from '@inertiajs/react';
+import { ArrowUpRight } from 'lucide-react';
+import type { ReactNode } from 'react';
+import type { SnapshotMeta } from '../types/lex7';
+
+interface SiteLayoutProps {
+    children: ReactNode;
+    meta?: SnapshotMeta;
+    darkHeader?: boolean;
+}
+
+export function SiteLayout({ children, darkHeader = false }: SiteLayoutProps) {
+    const { url } = usePage();
+
+    const navItems = [
+        { href: '/auditor', label: 'Auditor de escritos' },
+        { href: '/index', label: 'Índice de IA Legal' },
+        { href: '/mcp', label: 'Conectar a tu IA' },
+    ];
+
+    return (
+        <div className="flex min-h-screen flex-col bg-[#FAFAF9] text-[#0F0E0D]">
+            <header
+                className={
+                    darkHeader
+                        ? 'sticky top-0 z-40 border-b border-white/10 bg-[#0F0E0D]/90 text-[#FAFAF9] backdrop-blur-md'
+                        : 'sticky top-0 z-40 border-b border-[#E5E3DF] bg-[#FAFAF9]/90 text-[#0F0E0D] backdrop-blur-md'
+                }
+            >
+                <div className="mx-auto flex h-16 max-w-[1280px] items-center justify-between px-6 md:px-10">
+                    <Link
+                        href="/"
+                        className="font-serif text-[26px] leading-none tracking-[-0.03em] transition-opacity hover:opacity-75"
+                    >
+                        lex7
+                    </Link>
+
+                    <nav className="hidden items-center gap-8 md:flex">
+                        {navItems.map((item) => {
+                            const active = url.startsWith(item.href);
+                            return (
+                                <Link
+                                    key={item.href}
+                                    href={item.href}
+                                    className={
+                                        active
+                                            ? darkHeader
+                                                ? 'text-[13px] font-medium text-[#FAFAF9]'
+                                                : 'text-[13px] font-medium text-[#0F0E0D]'
+                                            : darkHeader
+                                              ? 'text-[13px] text-white/60 transition-colors hover:text-[#FAFAF9]'
+                                              : 'text-[13px] text-[#5C5952] transition-colors hover:text-[#0F0E0D]'
+                                    }
+                                >
+                                    {item.label}
+                                </Link>
+                            );
+                        })}
+                    </nav>
+
+                    <Link
+                        href="/mcp"
+                        className={
+                            darkHeader
+                                ? 'inline-flex items-center gap-1.5 rounded bg-[#FAFAF9] px-3.5 py-2 text-xs font-medium text-[#0F0E0D] transition-colors hover:bg-white/85'
+                                : 'inline-flex items-center gap-1.5 rounded bg-[#0F0E0D] px-3.5 py-2 text-xs font-medium text-[#FAFAF9] transition-colors hover:bg-[#2A2825]'
+                        }
+                    >
+                        Conectar en 30 s
+                    </Link>
+                </div>
+            </header>
+
+            <main className="flex-1">{children}</main>
+
+            <footer className="border-t border-[#E5E3DF] bg-[#FAFAF9] text-[#5C5952]">
+                <div className="mx-auto flex max-w-[1280px] flex-col items-start justify-between gap-4 px-6 py-10 text-xs md:flex-row md:items-center md:px-10">
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                        <span className="font-serif text-xl text-[#0F0E0D]">lex7</span>
+                        <span className="text-[#8A867E]">
+                            Textos oficiales del SPIJ (MINJUSDH) · Base abierta vía{' '}
+                            <a
+                                href="https://github.com/crafter-research/leyes-pe"
+                                target="_blank"
+                                rel="noreferrer"
+                                className="underline decoration-[#D4D1CA] underline-offset-2 hover:text-[#0F0E0D]"
+                            >
+                                leyes-pe
+                            </a>{' '}
+                            · D.Leg. 822, art. 9 · No reemplaza asesoría legal.
+                        </span>
+                    </div>
+
+                    <div className="flex items-center gap-6 text-[#0F0E0D]">
+                        <Link href="/auditor" className="hover:opacity-70">
+                            Auditor
+                        </Link>
+                        <Link href="/index" className="hover:opacity-70">
+                            Índice IA
+                        </Link>
+                        <Link href="/mcp" className="hover:opacity-70">
+                            Conectar
+                        </Link>
+                        <a
+                            href="https://github.com/Benjacho/lex7"
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1 hover:opacity-70"
+                        >
+                            GitHub
+                            <ArrowUpRight className="h-3 w-3" strokeWidth={1.4} />
+                        </a>
+                    </div>
+                </div>
+            </footer>
+        </div>
+    );
+}
