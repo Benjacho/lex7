@@ -108,6 +108,12 @@ export default function Welcome({ meta, evalLeaderboard, devLeaderboard }: Welco
     const activeLb = evalLeaderboard ?? devLeaderboard;
     const topRows = activeLb?.rows ?? [];
     const bestRow = topRows[0];
+    // Show top 3 hybrid winners + top 3 web_search baselines so the contrast is immediately visible
+    const summaryRows = [
+        ...topRows.filter((r) => r.mode === 'web_search+lex7_mcp').slice(0, 3),
+        ...topRows.filter((r) => r.mode === 'web_search').slice(0, 3),
+    ];
+    const tableRows = summaryRows.length >= 4 ? summaryRows : topRows.slice(0, 6);
 
     const [activeCaseId, setActiveCaseId] = useState<string>(REAL_CASES[0].id);
     const activeCase = REAL_CASES.find((c) => c.id === activeCaseId) ?? REAL_CASES[0];
@@ -322,7 +328,7 @@ export default function Welcome({ meta, evalLeaderboard, devLeaderboard }: Welco
                                         </tr>
                                     </thead>
                                     <tbody className="divide-y divide-white/10 font-mono tabular-nums">
-                                        {topRows.slice(0, 6).map((r) => (
+                                        {tableRows.map((r) => (
                                             <tr key={`${r.model}-${r.mode}`}>
                                                 <td className="px-4 py-3.5 font-sans">
                                                     <div className="font-medium text-[#FAFAF9]">

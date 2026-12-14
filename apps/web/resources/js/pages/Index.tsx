@@ -50,10 +50,9 @@ export default function Index({
     devLeaderboard,
     sha256Sums,
 }: IndexPageProps) {
-    const [split, setSplit] = useState<'eval' | 'dev'>(evalLeaderboard ? 'eval' : 'dev');
     const [modeFilter, setModeFilter] = useState<string>('all');
 
-    const active = split === 'eval' ? evalLeaderboard : devLeaderboard;
+    const active = evalLeaderboard ?? devLeaderboard;
     const allRows: IndexRow[] = active?.rows ?? [];
     const rows =
         modeFilter === 'all' ? allRows : allRows.filter((r) => r.mode === modeFilter);
@@ -84,38 +83,9 @@ export default function Index({
                             Legal Peru AI Index
                         </h1>
                         <p className="mt-2 max-w-2xl text-sm text-[#5C5952]">
-                            Ranking independiente de precisión, velocidad y costo en derecho peruano
-                            — para equipos legales e ingenieros de IA.
+                            Ranking independiente de precisión, velocidad y costo en 50 casos de
+                            derecho peruano — corte SPIJ {meta.snapshot_date}.
                         </p>
-                    </div>
-
-                    <div className="flex flex-wrap gap-2">
-                        {evalLeaderboard && (
-                            <button
-                                type="button"
-                                onClick={() => setSplit('eval')}
-                                className={
-                                    split === 'eval'
-                                        ? 'rounded bg-[#0F0E0D] px-3.5 py-2 text-xs font-medium text-[#FAFAF9]'
-                                        : 'rounded border border-[#E5E3DF] bg-white px-3.5 py-2 text-xs text-[#5C5952] hover:border-[#0F0E0D]'
-                                }
-                            >
-                                Evaluación ciega (50 casos)
-                            </button>
-                        )}
-                        {devLeaderboard && (
-                            <button
-                                type="button"
-                                onClick={() => setSplit('dev')}
-                                className={
-                                    split === 'dev'
-                                        ? 'rounded bg-[#0F0E0D] px-3.5 py-2 text-xs font-medium text-[#FAFAF9]'
-                                        : 'rounded border border-[#E5E3DF] bg-white px-3.5 py-2 text-xs text-[#5C5952] hover:border-[#0F0E0D]'
-                                }
-                            >
-                                Calibración (20 casos)
-                            </button>
-                        )}
                     </div>
                 </div>
             </section>

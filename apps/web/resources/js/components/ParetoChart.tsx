@@ -285,138 +285,160 @@ export function IntelligenceChart({
                     </ResponsiveContainer>
                 </div>
             ) : (
-                <div className="relative w-full" style={{ height }}>
+                <div className="w-full">
                     <div
                         className={
                             dark
-                                ? 'pointer-events-none absolute left-14 top-2 z-10 font-mono text-[10px] uppercase tracking-wider text-[#7ED09A]/85'
-                                : 'pointer-events-none absolute left-14 top-2 z-10 font-mono text-[10px] uppercase tracking-wider text-[#1E5631]/80'
+                                ? 'mb-1 text-right font-mono text-[10px] uppercase tracking-wider text-[#7ED09A]/85'
+                                : 'mb-1 text-right font-mono text-[10px] uppercase tracking-wider text-[#1E5631]/85'
                         }
                     >
                         ↖ Frontera óptima (más preciso, {view === 'speed' ? 'más rápido' : 'más barato'})
                     </div>
 
-                    <ResponsiveContainer width="100%" height="100%">
-                        <ComposedChart margin={{ top: 28, right: 32, bottom: 28, left: 4 }}>
-                            <CartesianGrid stroke={gridColor} strokeDasharray="2 3" />
-                            <XAxis
-                                type="number"
-                                dataKey="x"
-                                domain={[0, maxX]}
-                                unit={view === 'speed' ? 's' : ''}
-                                tickFormatter={(v) => (view === 'cost' ? `$${v}` : `${v}s`)}
-                                tick={{ fill: axisColor, fontSize: 11, fontFamily: 'JetBrains Mono' }}
-                                stroke={gridColor}
-                                label={{
-                                    value:
-                                        view === 'speed'
-                                            ? 'Tiempo mediano por consulta (segundos · menor es mejor)'
-                                            : 'Costo por 100 consultas (USD · menor es mejor)',
-                                    position: 'bottom',
-                                    offset: 8,
-                                    fill: axisColor,
-                                    fontSize: 11,
-                                }}
-                            />
-                            <YAxis
-                                type="number"
-                                dataKey="y"
-                                domain={[0, 108]}
-                                unit="%"
-                                tick={{ fill: axisColor, fontSize: 11, fontFamily: 'JetBrains Mono' }}
-                                stroke={gridColor}
-                            />
-                            <Tooltip
-                                cursor={{ strokeDasharray: '3 3', stroke: axisColor }}
-                                content={({ active, payload }) => {
-                                    if (!active || !payload?.length) return null;
-                                    const pt = payload[0].payload as ScatterPoint;
-                                    return (
-                                        <div className="rounded border border-white/15 bg-[#0F0E0D] px-3.5 py-2.5 text-xs text-[#FAFAF9] shadow-lg">
-                                            <div className="font-medium">{pt.name}</div>
-                                            <div className="mt-1.5 flex flex-wrap gap-3 font-mono text-[11px] text-white/80">
-                                                <span>Precisión: {pt.y}%</span>
-                                                <span>${pt.cost}/100q</span>
-                                                <span>p50: {pt.p50}s</span>
-                                                <span>Falsos vig.: {pt.falseValid}</span>
-                                            </div>
-                                            {pt.onFrontier && (
-                                                <div className="mt-1 font-mono text-[10px] text-[#7ED09A]">
-                                                    ★ En la frontera de Pareto
+                    <div style={{ height }} className="w-full">
+                        <ResponsiveContainer width="100%" height="100%">
+                            <ComposedChart margin={{ top: 22, right: 36, bottom: 28, left: 4 }}>
+                                <CartesianGrid stroke={gridColor} strokeDasharray="2 3" />
+                                <XAxis
+                                    type="number"
+                                    dataKey="x"
+                                    domain={[0, maxX]}
+                                    tickFormatter={(v) => (view === 'cost' ? `$${v}` : `${v}s`)}
+                                    tick={{ fill: axisColor, fontSize: 11, fontFamily: 'JetBrains Mono' }}
+                                    stroke={gridColor}
+                                    label={{
+                                        value:
+                                            view === 'speed'
+                                                ? 'Tiempo mediano por consulta (segundos · menor es mejor)'
+                                                : 'Costo por 100 consultas (USD · menor es mejor)',
+                                        position: 'bottom',
+                                        offset: 8,
+                                        fill: axisColor,
+                                        fontSize: 11,
+                                    }}
+                                />
+                                <YAxis
+                                    type="number"
+                                    dataKey="y"
+                                    domain={[0, 108]}
+                                    ticks={[0, 25, 50, 75, 100]}
+                                    unit="%"
+                                    tick={{ fill: axisColor, fontSize: 11, fontFamily: 'JetBrains Mono' }}
+                                    stroke={gridColor}
+                                />
+                                <Tooltip
+                                    cursor={{ strokeDasharray: '3 3', stroke: axisColor }}
+                                    content={({ active, payload }) => {
+                                        if (!active || !payload?.length) return null;
+                                        const pt = payload[0].payload as ScatterPoint;
+                                        return (
+                                            <div className="rounded border border-white/15 bg-[#0F0E0D] px-3.5 py-2.5 text-xs text-[#FAFAF9] shadow-lg">
+                                                <div className="font-medium">{pt.name}</div>
+                                                <div className="mt-1.5 flex flex-wrap gap-3 font-mono text-[11px] text-white/80">
+                                                    <span>Precisión: {pt.y}%</span>
+                                                    <span>${pt.cost}/100q</span>
+                                                    <span>p50: {pt.p50}s</span>
+                                                    <span>Falsos vig.: {pt.falseValid}</span>
                                                 </div>
-                                            )}
-                                        </div>
-                                    );
-                                }}
-                            />
+                                                {pt.onFrontier && (
+                                                    <div className="mt-1 font-mono text-[10px] text-[#7ED09A]">
+                                                        ★ En la frontera de Pareto
+                                                    </div>
+                                                )}
+                                            </div>
+                                        );
+                                    }}
+                                />
 
-                            {/* Pareto Frontier dashed line */}
-                            <Line
-                                data={frontier}
-                                type="monotone"
-                                dataKey="y"
-                                stroke={frontierStroke}
-                                strokeWidth={2}
-                                strokeDasharray="5 4"
-                                dot={false}
-                                activeDot={false}
-                                isAnimationActive={false}
-                                legendType="none"
-                            />
+                                {/* Pareto Frontier dashed line */}
+                                <Line
+                                    data={frontier}
+                                    type="monotone"
+                                    dataKey="y"
+                                    stroke={frontierStroke}
+                                    strokeWidth={2}
+                                    strokeDasharray="5 4"
+                                    dot={false}
+                                    activeDot={false}
+                                    isAnimationActive={false}
+                                    legendType="none"
+                                />
 
-                            {/* Model points with direct labels for frontier & key baselines */}
-                            <Scatter
-                                data={points}
-                                dataKey="y"
-                                isAnimationActive={false}
-                                shape={(rawProps: unknown) => {
-                                    const props = rawProps as {
-                                        cx?: number;
-                                        cy?: number;
-                                        payload?: ScatterPoint;
-                                    };
-                                    const cx = props.cx ?? 0;
-                                    const cy = props.cy ?? 0;
-                                    const pt = props.payload;
-                                    if (!pt) return <g />;
-                                    const fill = colors[pt.mode] ?? '#0F0E0D';
-                                    const r = pt.onFrontier ? 6.5 : 5;
-                                    const showLabel =
-                                        pt.onFrontier ||
-                                        pt.mode === 'web_search+lex7_mcp' ||
-                                        (pt.mode === 'web_search' && pt.y >= 50);
-                                    const labelOffsetY = pt.y >= 98 ? -11 : 4;
-                                    const labelOffsetX = pt.y >= 98 ? 0 : 10;
-                                    const anchor = pt.y >= 98 ? 'middle' : 'start';
-                                    return (
-                                        <g>
-                                            <circle
-                                                cx={cx}
-                                                cy={cy}
-                                                r={r}
-                                                fill={fill}
-                                                stroke={dark ? '#0F0E0D' : '#FAFAF9'}
-                                                strokeWidth={2}
-                                            />
-                                            {showLabel && (
-                                                <text
-                                                    x={cx + labelOffsetX}
-                                                    y={cy + labelOffsetY}
-                                                    textAnchor={anchor}
-                                                    fill={dark ? 'rgba(250,250,249,0.85)' : '#1F1E1C'}
-                                                    fontSize={10.5}
-                                                    fontFamily="Inter, sans-serif"
-                                                    fontWeight={pt.onFrontier ? 600 : 400}
-                                                >
-                                                    {pt.shortLabel}
-                                                </text>
-                                            )}
-                                        </g>
-                                    );
-                                }}
-                            />
-                        </ComposedChart>
-                    </ResponsiveContainer>
+                                {/* Model points with clean non-overlapping direct labels */}
+                                <Scatter
+                                    data={points}
+                                    dataKey="y"
+                                    isAnimationActive={false}
+                                    shape={(rawProps: unknown) => {
+                                        const props = rawProps as {
+                                            cx?: number;
+                                            cy?: number;
+                                            payload?: ScatterPoint;
+                                        };
+                                        const cx = props.cx ?? 0;
+                                        const cy = props.cy ?? 0;
+                                        const pt = props.payload;
+                                        if (!pt) return <g />;
+                                        const fill = colors[pt.mode] ?? '#0F0E0D';
+                                        const r = pt.onFrontier ? 6.5 : 5;
+                                        const showLabel =
+                                            pt.mode === 'web_search+lex7_mcp' ||
+                                            (pt.onFrontier && pt.y >= 80) ||
+                                            (pt.mode === 'web_search' && pt.y >= 50);
+
+                                        // Smart label placement to avoid overlap near the top-left frontier
+                                        let dx = 10;
+                                        let dy = 4;
+                                        let anchor: 'start' | 'middle' | 'end' = 'start';
+                                        if (pt.y >= 99) {
+                                            dx = 0;
+                                            dy = -12;
+                                            anchor = 'middle';
+                                        } else if (pt.y >= 94 && pt.x < 1.5) {
+                                            dx = 8;
+                                            dy = 12;
+                                            anchor = 'start';
+                                        } else if (pt.mode === 'lex7_mcp' && pt.x < 1.5) {
+                                            dx = 8;
+                                            dy = 15;
+                                            anchor = 'start';
+                                        } else if (pt.x > maxX * 0.72) {
+                                            dx = -10;
+                                            dy = 4;
+                                            anchor = 'end';
+                                        }
+
+                                        return (
+                                            <g>
+                                                <circle
+                                                    cx={cx}
+                                                    cy={cy}
+                                                    r={r}
+                                                    fill={fill}
+                                                    stroke={dark ? '#0F0E0D' : '#FAFAF9'}
+                                                    strokeWidth={2}
+                                                />
+                                                {showLabel && (
+                                                    <text
+                                                        x={cx + dx}
+                                                        y={cy + dy}
+                                                        textAnchor={anchor}
+                                                        fill={dark ? 'rgba(250,250,249,0.88)' : '#1F1E1C'}
+                                                        fontSize={10.5}
+                                                        fontFamily="Inter, sans-serif"
+                                                        fontWeight={pt.onFrontier ? 600 : 400}
+                                                    >
+                                                        {pt.shortLabel}
+                                                    </text>
+                                                )}
+                                            </g>
+                                        );
+                                    }}
+                                />
+                            </ComposedChart>
+                        </ResponsiveContainer>
+                    </div>
                 </div>
             )}
         </div>
