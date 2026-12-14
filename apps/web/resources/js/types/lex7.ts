@@ -182,6 +182,7 @@ export interface McpUsageLogItem {
     auth_kind: string;
     method: string;
     tool_name?: string | null;
+    detail?: string | null;
     latency_ms: number;
     ok: boolean;
     created_at?: string | null;

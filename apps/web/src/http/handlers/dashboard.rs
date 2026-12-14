@@ -86,11 +86,23 @@ pub async fn show(
         .await?;
 
     let recent_usage = McpUsageLog::query()
-        .filter(McpUsageLog::organization_id.eq(Some(active_org_id as i64)))
+        .filter(
+            McpUsageLog::organization_id.eq(Some(active_org_id as i64))
+                & McpUsageLog::tool_name.is_not_null(),
+        )
         .order_by(McpUsageLog::id.desc())
         .limit(15)
         .get()
         .await?;
+
+    let total_usage_count = McpUsageLog::query()
+        .filter(
+            McpUsageLog::organization_id.eq(Some(active_org_id as i64))
+                & McpUsageLog::tool_name.is_not_null(),
+        )
+        .count()
+        .await
+        .unwrap_or(recent_usage.len() as u64);
 
     let new_api_key: Option<String> = session.pull("new_api_key");
     let cfg = WorkOsConfig::from_env();
@@ -103,6 +115,7 @@ pub async fn show(
             members => members,
             apiKeys => api_keys,
             recentUsage => recent_usage,
+            totalUsageCount => total_usage_count,
             newApiKey => new_api_key,
             mcpUrl => cfg.mcp_resource_url.clone(),
             workosConfigured => cfg.is_configured(),

@@ -150,6 +150,8 @@ pub async fn store(request: Request) -> laravel::Result<Response> {
         "lex7.mcp.request"
     );
 
+    let detail = summarize_tool_detail(trace.tool.as_deref(), &payload);
+
     // Best-effort usage telemetry for organization dashboard
     let _ = create!(McpUsageLog {
         organization_id: caller.organization_id,
@@ -157,6 +159,7 @@ pub async fn store(request: Request) -> laravel::Result<Response> {
         auth_kind: caller.auth_kind.to_string(),
         method: trace.method.clone(),
         tool_name: trace.tool.clone(),
+        detail,
         latency_ms: trace.latency_ms as i64,
         ok: trace.ok,
     })
@@ -166,4 +169,82 @@ pub async fn store(request: Request) -> laravel::Result<Response> {
         Some(resp) => Ok(Json(resp).into_response()),
         None => Ok((StatusCode::ACCEPTED, Json(json!({ "ok": true }))).into_response()),
     }
+}
+
+/// Privacy-safe summary of what was queried (never stores private draft text).
+fn summarize_tool_detail(tool: Option<&str>, payload: &Value) -> Option<String> {
+    let args = payload.get("params").and_then(|p| p.get("arguments"))?;
+    let raw = match tool? {
+        "get_article" => {
+            let law = args.get("law").and_then(|v| v.as_str()).unwrap_or("").trim();
+            let art = args
+                .get("article")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim();
+            if law.is_empty() && art.is_empty() {
+                return None;
+            }
+            format!("{law} · Art. {art}")
+        }
+        "resolve_norm" => {
+            let q = args.get("query").and_then(|v| v.as_str())?.trim();
+            if q.is_empty() {
+                return None;
+            }
+            q.to_string()
+        }
+        "search_articles" => {
+            let q = args.get("query").and_then(|v| v.as_str())?.trim();
+            if q.is_empty() {
+                return None;
+            }
+            match args.get("law").and_then(|v| v.as_str()).map(str::trim) {
+                Some(law) if !law.is_empty() => format!("«{q}» ({law})"),
+                _ => format!("«{q}»"),
+            }
+        }
+        "query_congreso" => {
+            if let Some(pl) = args
+                .get("pl")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                format!("PL {pl}")
+            } else if let Some(q) = args
+                .get("query")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                format!("«{q}»")
+            } else if let Some(law) = args
+                .get("law")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                law.to_string()
+            } else {
+                return None;
+            }
+        }
+        "verify_citations" => {
+            let words = args
+                .get("text")
+                .and_then(|v| v.as_str())
+                .map(|t| t.split_whitespace().count())
+                .unwrap_or(0);
+            if words > 0 {
+                format!("Borrador ({words} palabras)")
+            } else {
+                "Auditoría de texto".to_string()
+            }
+        }
+        _ => return None,
+    };
+
+    let truncated: String = raw.chars().take(90).collect();
+    Some(truncated)
 }

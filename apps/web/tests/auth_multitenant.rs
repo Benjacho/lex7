@@ -125,6 +125,7 @@ async fn multitenant_organizations_api_keys_mcp_auth_and_isolation(
     assert_eq!(logs.len(), 1);
     assert_eq!(logs[0].auth_kind, "api_key");
     assert_eq!(logs[0].tool_name.as_deref(), Some("get_article"));
+    assert_eq!(logs[0].detail.as_deref(), Some("LEY-29733 · Art. 40"));
     assert!(logs[0].ok);
 
     // 6. Strict cross-tenant isolation: User B cannot switch into or revoke User A's resources

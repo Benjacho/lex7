@@ -33,6 +33,7 @@ pub struct McpUsageLog {
     pub auth_kind: String,
     pub method: String,
     pub tool_name: Option<String>,
+    pub detail: Option<String>,
     #[default]
     pub latency_ms: i64,
     #[default]

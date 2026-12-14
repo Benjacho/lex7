@@ -15,10 +15,38 @@ interface DashboardProps {
     members: OrgMember[];
     apiKeys: ApiKeyItem[];
     recentUsage: McpUsageLogItem[];
+    totalUsageCount?: number;
     newApiKey: string | null;
     mcpUrl: string;
     workosConfigured: boolean;
     mcpAuthRequired: boolean;
+}
+
+const TOOL_LABELS: Record<string, string> = {
+    get_article: 'Artículo verificado',
+    verify_citations: 'Auditoría de citas',
+    search_articles: 'Búsqueda normativa',
+    resolve_norm: 'Resolución de norma',
+    query_congreso: 'Proyectos del Congreso',
+};
+
+const SOURCE_LABELS: Record<string, string> = {
+    workos_jwt: 'Claude / ChatGPT',
+    api_key: 'API Key',
+    public: 'Público',
+};
+
+function formatRelativeTime(iso?: string | null): string {
+    if (!iso) return '';
+    const date = new Date(iso);
+    if (Number.isNaN(date.getTime())) return '';
+    const diffSec = Math.max(0, Math.floor((Date.now() - date.getTime()) / 1000));
+    if (diffSec < 60) return 'ahora';
+    const diffMin = Math.floor(diffSec / 60);
+    if (diffMin < 60) return `hace ${diffMin} min`;
+    const diffHr = Math.floor(diffMin / 60);
+    if (diffHr < 24) return `hace ${diffHr} h`;
+    return date.toLocaleDateString('es-PE', { day: 'numeric', month: 'short' });
 }
 
 export default function Dashboard({
@@ -27,6 +55,7 @@ export default function Dashboard({
     members,
     apiKeys,
     recentUsage,
+    totalUsageCount,
     newApiKey,
     mcpUrl,
     workosConfigured,
@@ -413,47 +442,81 @@ export default function Dashboard({
 
                         {/* Recent MCP Activity */}
                         <div className="rounded border border-[#E5E3DF] bg-white p-6">
-                            <div className="flex items-center justify-between">
+                            <div className="flex items-baseline justify-between gap-2">
                                 <h2 className="font-serif text-xl text-[#0F0E0D]">
-                                    Consultas MCP recientes
+                                    Actividad reciente
                                 </h2>
-                                <span className="font-mono text-[10px] uppercase tracking-[0.1em] text-[#7A766E]">
-                                    Últimas 15
+                                <span className="font-mono text-[11px] text-[#7A766E]">
+                                    {(totalUsageCount ?? recentUsage.length).toLocaleString(
+                                        'es-PE',
+                                    )}{' '}
+                                    consultas
                                 </span>
                             </div>
 
+                            {recentUsage.length > 0 && (
+                                <div className="mt-3 flex items-center justify-between rounded bg-[#FAFAF9] px-3 py-2 text-[11px] text-[#5C5952]">
+                                    <span>Latencia mediana</span>
+                                    <span className="font-mono font-medium text-[#0F0E0D]">
+                                        {(() => {
+                                            const sorted = [...recentUsage]
+                                                .map((l) => l.latency_ms)
+                                                .sort((a, b) => a - b);
+                                            const mid = sorted[Math.floor(sorted.length / 2)] ?? 0;
+                                            return `${mid} ms`;
+                                        })()}
+                                    </span>
+                                </div>
+                            )}
+
                             {recentUsage.length === 0 ? (
-                                <p className="mt-4 rounded bg-[#FAFAF9] px-3 py-5 text-center text-xs text-[#7A766E]">
-                                    Las consultas autenticadas de esta organización aparecerán aquí.
+                                <p className="mt-4 rounded bg-[#FAFAF9] px-3 py-6 text-center text-xs text-[#7A766E]">
+                                    Las verificaciones desde Claude y ChatGPT aparecerán aquí.
                                 </p>
                             ) : (
                                 <ul className="mt-4 divide-y divide-[#EFECE6]">
-                                    {recentUsage.map((log) => (
-                                        <li
-                                            key={log.id}
-                                            className="flex items-center justify-between py-2.5 text-xs"
-                                        >
-                                            <div className="min-w-0">
-                                                <p className="truncate font-mono text-[11px] text-[#0F0E0D]">
-                                                    {log.tool_name ?? log.method}
-                                                </p>
-                                                <p className="text-[10px] text-[#7A766E]">
-                                                    {log.auth_kind}
-                                                </p>
-                                            </div>
-                                            <div className="ml-2 shrink-0 text-right font-mono text-[11px]">
-                                                <span
-                                                    className={
-                                                        log.ok
-                                                            ? 'text-[#1F4E3D]'
-                                                            : 'text-[#991B1B]'
-                                                    }
-                                                >
+                                    {recentUsage.map((log) => {
+                                        const toolKey = log.tool_name ?? log.method;
+                                        const label = TOOL_LABELS[toolKey] ?? toolKey;
+                                        const source =
+                                            SOURCE_LABELS[log.auth_kind] ?? log.auth_kind;
+                                        const relTime = formatRelativeTime(log.created_at);
+
+                                        return (
+                                            <li
+                                                key={log.id}
+                                                className="flex items-start justify-between gap-3 py-3 first:pt-1 last:pb-0"
+                                            >
+                                                <div className="flex min-w-0 items-start gap-2.5">
+                                                    <span
+                                                        className={
+                                                            log.ok
+                                                                ? 'mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[#1F5E3B]'
+                                                                : 'mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[#991B1B]'
+                                                        }
+                                                    />
+                                                    <div className="min-w-0">
+                                                        <p className="truncate text-xs font-medium text-[#0F0E0D]">
+                                                            {label}
+                                                        </p>
+                                                        {log.detail && (
+                                                            <p className="mt-0.5 truncate font-mono text-[11px] text-[#4A4741]">
+                                                                {log.detail}
+                                                            </p>
+                                                        )}
+                                                        <p className="mt-0.5 text-[10px] text-[#8A867E]">
+                                                            {source}
+                                                            {relTime ? ` · ${relTime}` : ''}
+                                                        </p>
+                                                    </div>
+                                                </div>
+
+                                                <span className="shrink-0 rounded bg-[#F2F1F0] px-2 py-0.5 font-mono text-[10px] text-[#4A4741]">
                                                     {log.latency_ms} ms
                                                 </span>
-                                            </div>
-                                        </li>
-                                    ))}
+                                            </li>
+                                        );
+                                    })}
                                 </ul>
                             )}
                         </div>
