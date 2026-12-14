@@ -1,5 +1,5 @@
 import { Form, Head, router, usePage } from '@inertiajs/react';
-import { Building2, Check, Copy, KeyRound, Plus, Trash2, Users } from 'lucide-react';
+import { ArrowUpRight, Building2, Check, Copy, KeyRound, Plus, Trash2, Users } from 'lucide-react';
 import { useState } from 'react';
 import { SiteLayout } from '../layouts/SiteLayout';
 import type {
@@ -36,8 +36,16 @@ export default function Dashboard({
     const status = page.props.status ?? null;
 
     const [copiedUrl, setCopiedUrl] = useState(false);
+    const [copiedChatGpt, setCopiedChatGpt] = useState(false);
     const [copiedKey, setCopiedKey] = useState(false);
     const [showNewOrg, setShowNewOrg] = useState(false);
+
+    const claudeDeepLink = `https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=lex7&connectorUrl=${encodeURIComponent(mcpUrl)}`;
+
+    const handleOpenChatGpt = async () => {
+        await copyText(mcpUrl, setCopiedChatGpt);
+        window.open('https://chatgpt.com/#settings/Connectors', '_blank', 'noopener,noreferrer');
+    };
 
     const copyText = async (value: string, setter: (v: boolean) => void) => {
         try {
@@ -219,14 +227,39 @@ export default function Dashboard({
                                 </span>
                             </div>
 
+                            <div className="mt-5 flex flex-wrap items-center gap-2.5">
+                                <a
+                                    href={claudeDeepLink}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="inline-flex items-center gap-2 rounded bg-[#0F0E0D] px-4 py-2.5 text-xs font-medium text-[#FAFAF9] transition-colors hover:bg-[#2A2825]"
+                                >
+                                    <span>Conectar en Claude</span>
+                                    <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={1.6} />
+                                </a>
+
+                                <button
+                                    type="button"
+                                    onClick={handleOpenChatGpt}
+                                    className="inline-flex items-center gap-2 rounded border border-[#0F0E0D] bg-white px-4 py-2.5 text-xs font-medium text-[#0F0E0D] transition-colors hover:bg-[#F2F1F0]"
+                                >
+                                    <span>
+                                        {copiedChatGpt
+                                            ? 'URL copiada · pega en ChatGPT'
+                                            : 'Abrir ChatGPT (copiar URL)'}
+                                    </span>
+                                    <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={1.6} />
+                                </button>
+                            </div>
+
                             <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:items-center">
-                                <div className="flex-1 overflow-x-auto rounded border border-[#E5E3DF] bg-[#FAFAF9] px-3.5 py-2.5 font-mono text-xs text-[#0F0E0D]">
+                                <div className="flex-1 overflow-x-auto rounded border border-[#E5E3DF] bg-[#FAFAF9] px-3.5 py-2 font-mono text-xs text-[#5C5952]">
                                     {mcpUrl}
                                 </div>
                                 <button
                                     type="button"
                                     onClick={() => copyText(mcpUrl, setCopiedUrl)}
-                                    className="inline-flex items-center justify-center gap-1.5 rounded bg-[#0F0E0D] px-4 py-2.5 font-mono text-xs text-[#FAFAF9] transition-colors hover:bg-[#2A2825]"
+                                    className="inline-flex items-center justify-center gap-1.5 rounded border border-[#D8D4CA] bg-white px-3.5 py-2 font-mono text-xs text-[#0F0E0D] transition-colors hover:border-[#0F0E0D]"
                                 >
                                     {copiedUrl ? (
                                         <Check className="h-3.5 w-3.5" />
@@ -237,22 +270,10 @@ export default function Dashboard({
                                 </button>
                             </div>
 
-                            <div className="mt-4 grid gap-3 text-xs text-[#5C5952] sm:grid-cols-2">
-                                <div className="rounded bg-[#FAFAF9] p-3.5">
-                                    <p className="font-medium text-[#0F0E0D]">Claude (web y desktop)</p>
-                                    <p className="mt-1 leading-relaxed">
-                                        Customize → Connectors → Add custom connector → pega la URL
-                                        e inicia sesión con tu cuenta.
-                                    </p>
-                                </div>
-                                <div className="rounded bg-[#FAFAF9] p-3.5">
-                                    <p className="font-medium text-[#0F0E0D]">ChatGPT</p>
-                                    <p className="mt-1 leading-relaxed">
-                                        Ajustes → Conectores / MCP → Nuevo servidor → pega la URL y
-                                        autoriza el acceso del estudio.
-                                    </p>
-                                </div>
-                            </div>
+                            <p className="mt-3 text-[11px] leading-relaxed text-[#7A766E]">
+                                Claude abre el diálogo prellenado con un clic. En ChatGPT se copia
+                                la URL automáticamente para pegarla en Conectores → Nuevo servidor.
+                            </p>
                         </div>
 
                         {/* API Keys Card */}
@@ -264,7 +285,7 @@ export default function Dashboard({
                                 </h2>
                             </div>
                             <p className="mt-1 text-xs text-[#5C5952]">
-                                Para Cursor, Claude Code, scripts internos o integraciones REST de{' '}
+                                Para integraciones privadas o scripts internos de{' '}
                                 <span className="font-medium text-[#0F0E0D]">
                                     {activeOrganization?.name}
                                 </span>
@@ -284,7 +305,7 @@ export default function Dashboard({
                                                 name="name"
                                                 type="text"
                                                 required
-                                                placeholder="Ej. Cursor · Equipo Litigios"
+                                                placeholder="Ej. Área Litigios · Automatización"
                                                 className="w-full rounded border border-[#D8D4CA] bg-[#FAFAF9] px-3 py-2 text-sm text-[#0F0E0D] outline-none focus:border-[#0F0E0D] focus:bg-white"
                                             />
                                             {errors.name && (

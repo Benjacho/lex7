@@ -8,6 +8,7 @@ import type { NormSummary, RefCheckResult, SearchHit, SnapshotMeta } from '../ty
 interface McpPageProps {
     meta: SnapshotMeta;
     sampleNorms: NormSummary[];
+    mcpUrl: string;
 }
 
 const TOOLS = [
@@ -33,7 +34,7 @@ const TOOLS = [
     },
 ];
 
-export default function Mcp({ meta, sampleNorms }: McpPageProps) {
+export default function Mcp({ meta, sampleNorms, mcpUrl }: McpPageProps) {
     const [query, setQuery] = useState('multas coercitivas');
     const [hits, setHits] = useState<SearchHit[]>([]);
     const [selected, setSelected] = useState<RefCheckResult | null>(null);
@@ -250,9 +251,9 @@ export default function Mcp({ meta, sampleNorms }: McpPageProps) {
                     <div className="grid gap-8 lg:grid-cols-12">
                         <div className="lg:col-span-7">
                             <h2 className="mb-4 font-serif text-2xl font-normal text-[#0F0E0D]">
-                                Instalación en Claude y API para desarrolladores
+                                Conectar en Claude y ChatGPT
                             </h2>
-                            <McpConnectTabs />
+                            <McpConnectTabs mcpUrl={mcpUrl} />
                         </div>
 
                         <div className="rounded border border-[#E5E3DF] bg-white p-6 lg:col-span-5">

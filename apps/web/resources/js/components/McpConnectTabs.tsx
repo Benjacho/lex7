@@ -1,58 +1,39 @@
-import { Check, Copy } from 'lucide-react';
+import { ArrowUpRight, Check, Copy } from 'lucide-react';
 import { useState } from 'react';
 
-type ClientTab = 'web' | 'claude' | 'cursor' | 'http';
+type ClientTab = 'claude' | 'chatgpt';
 
 interface McpConnectTabsProps {
     dark?: boolean;
+    mcpUrl?: string;
 }
 
-const SNIPPETS: Record<ClientTab, { label: string; hint: string; code: string }> = {
-    web: {
-        label: 'Claude y ChatGPT (1 clic)',
-        hint: 'En Claude: Customize → Connectors → Add custom connector. En ChatGPT: Ajustes → Aplicaciones / MCP. Pega esta URL e inicia sesión con Google:',
-        code: `https://lex7.pe/api/mcp`,
-    },
-    claude: {
-        label: 'Claude Desktop local',
-        hint: 'claude_desktop_config.json (sin internet, SQLite local)',
-        code: `{
-  "mcpServers": {
-    "lex7": {
-      "command": "lex7-mcp",
-      "args": ["serve", "--db", "/ruta/a/lex7.sqlite"]
-    }
-  }
-}`,
-    },
-    cursor: {
-        label: 'Cursor / API Key',
-        hint: 'Genera una API key por estudio en /dashboard y úsala por Bearer token:',
-        code: `{
-  "mcpServers": {
-    "lex7": {
-      "url": "https://lex7.pe/api/mcp",
-      "headers": {
-        "Authorization": "Bearer lex7_tu_clave_del_estudio"
-      }
-    }
-  }
-}`,
-    },
-    http: {
-        label: 'REST',
-        hint: 'POST /api/v1/verify — auditoría determinista de citas',
-        code: `curl -X POST https://lex7.pe/api/v1/verify \\
-  -H "Content-Type: application/json" \\
-  -d '{"text":"Conforme al art. 34-A del TUO del IGV y el art. 210 del D.S. 006-2026-JUS ante el OSCE."}'`,
-    },
-};
+function buildSnippets(mcpUrl: string): Record<ClientTab, { label: string; hint: string; code: string }> {
+    return {
+        claude: {
+            label: 'Claude (web y desktop)',
+            hint: 'Haz clic en "Conectar en Claude" para abrir el diálogo prellenado. Al guardarlo, queda sincronizado automáticamente en Claude web y Claude Desktop:',
+            code: mcpUrl,
+        },
+        chatgpt: {
+            label: 'ChatGPT',
+            hint: 'Haz clic en "Abrir ChatGPT" para copiar la URL automáticamente y pegarla en Ajustes → Conectores → Nuevo servidor:',
+            code: mcpUrl,
+        },
+    };
+}
 
-export function McpConnectTabs({ dark = false }: McpConnectTabsProps) {
-    const [tab, setTab] = useState<ClientTab>('web');
+export function McpConnectTabs({
+    dark = false,
+    mcpUrl = 'https://lex7-production-steblp.laravel.cloud/api/mcp',
+}: McpConnectTabsProps) {
+    const [tab, setTab] = useState<ClientTab>('claude');
     const [copied, setCopied] = useState(false);
+    const [copiedChatGpt, setCopiedChatGpt] = useState(false);
 
-    const active = SNIPPETS[tab];
+    const snippets = buildSnippets(mcpUrl);
+    const active = snippets[tab];
+    const claudeDeepLink = `https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=lex7&connectorUrl=${encodeURIComponent(mcpUrl)}`;
 
     const copyCode = async () => {
         try {
@@ -62,6 +43,17 @@ export function McpConnectTabs({ dark = false }: McpConnectTabsProps) {
         } catch {
             // Clipboard unavailable in insecure context
         }
+    };
+
+    const handleOpenChatGpt = async () => {
+        try {
+            await navigator.clipboard.writeText(mcpUrl);
+            setCopiedChatGpt(true);
+            setTimeout(() => setCopiedChatGpt(false), 2500);
+        } catch {
+            // Clipboard unavailable
+        }
+        window.open('https://chatgpt.com/#settings/Connectors', '_blank', 'noopener,noreferrer');
     };
 
     return (
@@ -80,7 +72,7 @@ export function McpConnectTabs({ dark = false }: McpConnectTabsProps) {
                 }
             >
                 <div className="flex flex-wrap gap-1">
-                    {(Object.keys(SNIPPETS) as ClientTab[]).map((k) => {
+                    {(Object.keys(snippets) as ClientTab[]).map((k) => {
                         const isActive = tab === k;
                         return (
                             <button
@@ -97,7 +89,7 @@ export function McpConnectTabs({ dark = false }: McpConnectTabsProps) {
                                           : 'rounded-sm px-3 py-1.5 text-xs text-[#5E5C55] transition-colors hover:text-[#161614]'
                                 }
                             >
-                                {SNIPPETS[k].label}
+                                {snippets[k].label}
                             </button>
                         );
                     })}
@@ -127,6 +119,40 @@ export function McpConnectTabs({ dark = false }: McpConnectTabsProps) {
                 >
                     {active.hint}
                 </p>
+                <div className="mb-3 flex flex-wrap gap-2">
+                    {tab === 'claude' ? (
+                        <a
+                            href={claudeDeepLink}
+                            target="_blank"
+                            rel="noreferrer"
+                            className={
+                                dark
+                                    ? 'inline-flex items-center gap-1.5 rounded bg-[#FAFAF9] px-3.5 py-2 text-xs font-medium text-[#0F0E0D] hover:bg-white/85'
+                                    : 'inline-flex items-center gap-1.5 rounded bg-[#0F0E0D] px-3.5 py-2 text-xs font-medium text-[#FAFAF9] hover:bg-[#2A2825]'
+                            }
+                        >
+                            <span>Conectar en Claude</span>
+                            <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={1.6} />
+                        </a>
+                    ) : (
+                        <button
+                            type="button"
+                            onClick={handleOpenChatGpt}
+                            className={
+                                dark
+                                    ? 'inline-flex items-center gap-1.5 rounded bg-[#FAFAF9] px-3.5 py-2 text-xs font-medium text-[#0F0E0D] hover:bg-white/85'
+                                    : 'inline-flex items-center gap-1.5 rounded bg-[#0F0E0D] px-3.5 py-2 text-xs font-medium text-[#FAFAF9] hover:bg-[#2A2825]'
+                            }
+                        >
+                            <span>
+                                {copiedChatGpt
+                                    ? 'URL copiada · pega en ChatGPT'
+                                    : 'Abrir ChatGPT (copiar URL)'}
+                            </span>
+                            <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={1.6} />
+                        </button>
+                    )}
+                </div>
                 <pre
                     className={
                         dark
