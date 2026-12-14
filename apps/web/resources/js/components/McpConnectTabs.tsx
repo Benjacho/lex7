@@ -12,12 +12,12 @@ function buildSnippets(mcpUrl: string): Record<ClientTab, { label: string; hint:
     return {
         claude: {
             label: 'Claude (web y desktop)',
-            hint: 'Haz clic en "Conectar en Claude" para abrir el diálogo prellenado. Al guardarlo, queda sincronizado automáticamente en Claude web y Claude Desktop:',
+            hint: 'Copiamos tu URL y abrimos Conectores en Claude: haz clic en "+" → "Add custom connector", pega la URL y queda sincronizado en Claude web y Claude Desktop:',
             code: mcpUrl,
         },
         chatgpt: {
             label: 'ChatGPT',
-            hint: 'Haz clic en "Abrir ChatGPT" para copiar la URL automáticamente y pegarla en Ajustes → Conectores → Nuevo servidor:',
+            hint: 'Copiamos tu URL y abrimos Ajustes → Conectores en ChatGPT para pegarla en "Nuevo servidor":',
             code: mcpUrl,
         },
     };
@@ -29,11 +29,11 @@ export function McpConnectTabs({
 }: McpConnectTabsProps) {
     const [tab, setTab] = useState<ClientTab>('claude');
     const [copied, setCopied] = useState(false);
+    const [copiedClaude, setCopiedClaude] = useState(false);
     const [copiedChatGpt, setCopiedChatGpt] = useState(false);
 
     const snippets = buildSnippets(mcpUrl);
     const active = snippets[tab];
-    const claudeDeepLink = `https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=lex7&connectorUrl=${encodeURIComponent(mcpUrl)}`;
 
     const copyCode = async () => {
         try {
@@ -43,6 +43,17 @@ export function McpConnectTabs({
         } catch {
             // Clipboard unavailable in insecure context
         }
+    };
+
+    const handleOpenClaude = async () => {
+        try {
+            await navigator.clipboard.writeText(mcpUrl);
+            setCopiedClaude(true);
+            setTimeout(() => setCopiedClaude(false), 2500);
+        } catch {
+            // Clipboard unavailable
+        }
+        window.open('https://claude.ai/settings/connectors', '_blank', 'noopener,noreferrer');
     };
 
     const handleOpenChatGpt = async () => {
@@ -121,19 +132,22 @@ export function McpConnectTabs({
                 </p>
                 <div className="mb-3 flex flex-wrap gap-2">
                     {tab === 'claude' ? (
-                        <a
-                            href={claudeDeepLink}
-                            target="_blank"
-                            rel="noreferrer"
+                        <button
+                            type="button"
+                            onClick={handleOpenClaude}
                             className={
                                 dark
                                     ? 'inline-flex items-center gap-1.5 rounded bg-[#FAFAF9] px-3.5 py-2 text-xs font-medium text-[#0F0E0D] hover:bg-white/85'
                                     : 'inline-flex items-center gap-1.5 rounded bg-[#0F0E0D] px-3.5 py-2 text-xs font-medium text-[#FAFAF9] hover:bg-[#2A2825]'
                             }
                         >
-                            <span>Conectar en Claude</span>
+                            <span>
+                                {copiedClaude
+                                    ? 'URL copiada · pega en Add custom connector'
+                                    : 'Conectar en Claude'}
+                            </span>
                             <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={1.6} />
-                        </a>
+                        </button>
                     ) : (
                         <button
                             type="button"
