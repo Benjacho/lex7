@@ -307,11 +307,11 @@ export default function Welcome({ meta, evalLeaderboard, devLeaderboard }: Welco
 
                     {topRows.length > 0 && (
                         <div className="mt-12 grid gap-6 lg:grid-cols-12">
-                            <div className="rounded border border-white/10 bg-[#161514] p-6 lg:col-span-6">
+                            <div className="rounded border border-white/10 bg-[#161514] p-6 lg:col-span-7">
                                 <ParetoChart rows={topRows} dark />
                             </div>
 
-                            <div className="overflow-hidden rounded border border-white/10 bg-[#161514] lg:col-span-6">
+                            <div className="overflow-hidden rounded border border-white/10 bg-[#161514] lg:col-span-5">
                                 <table className="w-full text-left text-xs">
                                     <thead className="border-b border-white/10 font-mono text-[10px] uppercase tracking-wider text-white/45">
                                         <tr>
