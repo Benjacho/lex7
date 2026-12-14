@@ -1,8 +1,8 @@
 {
   "source": "MINJUSDH SPIJ (https://spij.minjus.gob.pe), search listing",
   "fetched_at": "2026-12-14",
-  "norms": 80065,
-  "sha256": "35e7ce5027e5174e3b62c27a0dab0d0e0d06e8fd77a908b2f768502775141960",
+  "norms": 91112,
+  "sha256": "269ea1827da82778db44aa52bc3b370fac9ba8338091d8a512a7a4535a07b252",
   "kinds": [
     {
       "kind": "DECRETO DE URGENCIA",
@@ -35,10 +35,22 @@
       "fetched": 16985
     },
     {
+      "kind": "LEY DE REFORMA CONSTITUCIONAL",
+      "fund": "vigente",
+      "declared": 32,
+      "fetched": 32
+    },
+    {
       "kind": "LEY ORGANICA",
       "fund": "vigente",
       "declared": 16,
       "fetched": 16
+    },
+    {
+      "kind": "RESOLUCION LEGISLATIVA",
+      "fund": "vigente",
+      "declared": 6262,
+      "fetched": 6262
     },
     {
       "kind": "DECRETO DE URGENCIA",
@@ -69,6 +81,18 @@
       "fund": "historico",
       "declared": 5168,
       "fetched": 5168
+    },
+    {
+      "kind": "LEY DE REFORMA CONSTITUCIONAL",
+      "fund": "historico",
+      "declared": 3,
+      "fetched": 3
+    },
+    {
+      "kind": "RESOLUCION LEGISLATIVA",
+      "fund": "historico",
+      "declared": 4750,
+      "fetched": 4750
     }
   ]
 }
