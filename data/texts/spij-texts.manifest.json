@@ -1,0 +1,253 @@
+{
+  "source": "MINJUSDH SPIJ (https://spij.minjus.gob.pe), read with the leyes-pe reader",
+  "fetched_at": "2026-12-14",
+  "reader": {
+    "repo": "Benjacho/leyes-pe",
+    "ref": "a46156fe05d118df19a64f59bf3026eae1c00434",
+    "sha256": "d386c82cdec8daeb7953d1a3505af3619ec3f8604be522e7dd9a989a26af7964"
+  },
+  "articles_sha256": "8c7f5f327996cd6385abe8e4490d4126ba55fa999f207cf0ccce1b808b73ea70",
+  "articles": 879,
+  "norms": [
+    {
+      "id": "LEY-29497",
+      "spij_id": "H1001319",
+      "kind": "LEY",
+      "number": "29497",
+      "title": "Nueva Ley Procesal del Trabajo (Ley N.° 29497)",
+      "short": "Nueva Ley Procesal del Trabajo",
+      "aliases": [
+        "Nueva Ley Procesal del Trabajo",
+        "NLPT",
+        "Ley 29497"
+      ],
+      "extends": false,
+      "why": "",
+      "last": 68,
+      "absent": {},
+      "documents": [
+        {
+          "spij_id": "H1001319",
+          "sha256": "5fb8059f2624439d771588024b72ab4cf0b15d7d9a91b7fdc85e468abb0dd85c",
+          "bytes": 249620,
+          "published": "2010-01-15",
+          "kind": "LEY",
+          "number": "Nº 29497",
+          "fetched_at": "2026-12-14",
+          "read": 73,
+          "repealed_with_their_block": 0
+        }
+      ],
+      "articles": 73,
+      "in_force": 73,
+      "repealed": 0
+    },
+    {
+      "id": "DS-011-2019-JUS",
+      "spij_id": "H1234787",
+      "kind": "DECRETO SUPREMO",
+      "number": "011-2019-JUS",
+      "title": "TUO de la Ley N.° 27584 - Proceso Contencioso Administrativo (D.S. N.° 011-2019-JUS)",
+      "short": "TUO Ley del Proceso Contencioso Administrativo",
+      "aliases": [
+        "Ley que Regula el Proceso Contencioso Administrativo",
+        "Ley del Proceso Contencioso Administrativo",
+        "Ley 27584",
+        "Texto Único Ordenado de la Ley 27584",
+        "TUO de la Ley 27584",
+        "Decreto Supremo 011-2019-JUS"
+      ],
+      "extends": false,
+      "why": "",
+      "last": 49,
+      "absent": {},
+      "documents": [
+        {
+          "spij_id": "H1234787",
+          "sha256": "82c9ab442184ce2a0887cd6b6b239ec211d467ea145b4fe5c22122d4d9393835",
+          "bytes": 106355,
+          "published": "2019-05-04",
+          "kind": "DECRETO SUPREMO",
+          "number": "Nº 011-2019-JUS",
+          "fetched_at": "2026-12-14",
+          "read": 49,
+          "repealed_with_their_block": 0
+        }
+      ],
+      "articles": 49,
+      "in_force": 49,
+      "repealed": 0
+    },
+    {
+      "id": "DS-017-93-JUS",
+      "spij_id": "H759026",
+      "kind": "DECRETO SUPREMO",
+      "number": "017-93-JUS",
+      "title": "TUO de la Ley Orgánica del Poder Judicial (D.S. N.° 017-93-JUS)",
+      "short": "TUO Ley Orgánica del Poder Judicial",
+      "aliases": [
+        "Ley Orgánica del Poder Judicial",
+        "LOPJ",
+        "Texto Único Ordenado de la Ley Orgánica del Poder Judicial",
+        "TUO de la Ley Orgánica del Poder Judicial",
+        "Decreto Supremo 017-93-JUS"
+      ],
+      "extends": false,
+      "why": "SPIJ files the decree (H759026) and its annex, which holds the text (H759647), as two documents.",
+      "last": 304,
+      "absent": {},
+      "documents": [
+        {
+          "spij_id": "H759647",
+          "sha256": "be07e0d0fb6a4b82e621cd025e3291e486ad35738c3cc8df729c9035a0358552",
+          "bytes": 2273548,
+          "published": "1993-07-20",
+          "kind": "ANEXO",
+          "number": "Nº 017-93-JUS",
+          "fetched_at": "2026-12-14",
+          "read": 323,
+          "repealed_with_their_block": 0
+        }
+      ],
+      "articles": 323,
+      "in_force": 266,
+      "repealed": 57
+    },
+    {
+      "id": "LEY-26872",
+      "spij_id": "H776930",
+      "kind": "LEY",
+      "number": "26872",
+      "title": "Ley de Conciliación (Ley N.° 26872)",
+      "short": "Ley de Conciliación",
+      "aliases": [
+        "Ley de Conciliación",
+        "Ley de Conciliación Extrajudicial",
+        "Ley 26872"
+      ],
+      "extends": false,
+      "why": "",
+      "last": 38,
+      "absent": {},
+      "documents": [
+        {
+          "spij_id": "H776930",
+          "sha256": "86caf14006c35395faad7f9ad0ae8d69074fd666c52123ff0cd30ae49840a2cb",
+          "bytes": 228391,
+          "published": "1997-11-13",
+          "kind": "LEY",
+          "number": "N° 26872",
+          "fetched_at": "2026-12-14",
+          "read": 51,
+          "repealed_with_their_block": 8
+        }
+      ],
+      "articles": 51,
+      "in_force": 43,
+      "repealed": 8
+    },
+    {
+      "id": "DL-635",
+      "extends": true,
+      "why": "SPIJ splits the Código Penal in two documents: leyes-pe reads H682692, which ends at article 200. What it holds above 200 comes from errata and quoted fragments of that document.",
+      "last": 452,
+      "absent": {},
+      "documents": [
+        {
+          "spij_id": "H1373649",
+          "from": 201,
+          "sha256": "f00f744c63a0fb2b2ab65a15fd1a5a04c9c5489fbdd198954f2e919e2f5095bc",
+          "bytes": 2754281,
+          "published": "1991-04-08",
+          "kind": "DECRETO LEGISLATIVO",
+          "number": "N° 635",
+          "fetched_at": "2026-12-14",
+          "read": 369,
+          "repealed_with_their_block": 6
+        }
+      ],
+      "articles": 369,
+      "in_force": 348,
+      "repealed": 21
+    },
+    {
+      "id": "DS-003-97-TR",
+      "extends": true,
+      "why": "Articles 97 to 106 were repealed with their title; the reader leaves out articles repealed that way.",
+      "last": 106,
+      "absent": {},
+      "documents": [
+        {
+          "spij_id": "H774215",
+          "from": 97,
+          "to": 106,
+          "sha256": "a89f59122c40da399ccb0316229161e3c61359addc56efaae50a4365e7adfee1",
+          "bytes": 236828,
+          "published": "1997-03-27",
+          "kind": "DECRETO SUPREMO",
+          "number": "Nº 003-97-TR",
+          "fetched_at": "2026-12-14",
+          "read": 10,
+          "repealed_with_their_block": 10
+        }
+      ],
+      "articles": 10,
+      "in_force": 0,
+      "repealed": 10
+    },
+    {
+      "id": "DL-295",
+      "extends": true,
+      "why": "SPIJ prints article 659-F as `Artículo 659 F.-`; leyes-pe read it as article 659.",
+      "last": null,
+      "absent": {},
+      "documents": [
+        {
+          "spij_id": "H682684",
+          "articles": [
+            "659",
+            "659-F"
+          ],
+          "sha256": "8d40250f374a714012d9a2eeb26de3f9c1b4b04326e21c299df40f2866cd08a0",
+          "bytes": 4894207,
+          "published": "1984-07-25",
+          "kind": "DECRETO LEGISLATIVO",
+          "number": "Nº 295",
+          "fetched_at": "2026-12-14",
+          "read": 2,
+          "repealed_with_their_block": 0
+        }
+      ],
+      "articles": 2,
+      "in_force": 2,
+      "repealed": 0
+    },
+    {
+      "id": "RM-010-93-JUS",
+      "extends": true,
+      "why": "SPIJ prints article 647-A as `Artículo 647 A.-`; leyes-pe read it as article 647.",
+      "last": null,
+      "absent": {},
+      "documents": [
+        {
+          "spij_id": "H682685",
+          "articles": [
+            "647",
+            "647-A"
+          ],
+          "sha256": "1e23e0eadc1cce5160b9b92dd06a39748492a1ab9484a800750b4c1b00f8cd90",
+          "bytes": 3426895,
+          "published": "1993-04-22",
+          "kind": "RESOLUCION MINISTERIAL",
+          "number": "Nº 010-93-JUS",
+          "fetched_at": "2026-12-14",
+          "read": 2,
+          "repealed_with_their_block": 0
+        }
+      ],
+      "articles": 2,
+      "in_force": 2,
+      "repealed": 0
+    }
+  ]
+}
