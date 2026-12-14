@@ -142,19 +142,25 @@ def norm_number(raw: str | None) -> str:
     return re.sub(r"^(?:N[º°o]?\.?|Nro\.?)\s*", "", (raw or "").strip(), flags=re.IGNORECASE).strip()
 
 
-def build(pages: Path, out: Path) -> None:
+def build(pages: Path, out: Path, kinds: list[str]) -> None:
     rows: dict[str, dict] = {}
     counts: list[dict] = []
-    newest = 0.0
+    # The catalog is as old as its oldest page: a later date could count a year as finished
+    # before its last norms were listed.
+    oldest = float("inf")
     problems: list[str] = []
+    names = {slug(kind): kind for kind in kinds}
     for fund in FUNDS:
         by_kind: dict[str, list[Path]] = {}
         for path in sorted((pages / fund).glob("*.json")):
             by_kind.setdefault(path.name.rsplit("-", 1)[0], []).append(path)
+        # Every kind must have been walked in both sets, even where SPIJ has nothing.
+        for missing in sorted(set(names) - set(by_kind)):
+            problems.append(f"{names[missing]} ({fund}): no pages")
         for kind_slug, paths in sorted(by_kind.items()):
-            declared, fetched, kind = None, 0, kind_slug
+            declared, fetched, kind = None, 0, names.get(kind_slug, kind_slug)
             for path in paths:
-                newest = max(newest, path.stat().st_mtime)
+                oldest = min(oldest, path.stat().st_mtime)
                 page = read_page(path)
                 declared = page["totalEncontrados"] if declared is None else declared
                 for result in page.get("resultados") or []:
@@ -173,8 +179,7 @@ def build(pages: Path, out: Path) -> None:
                     }
             if declared != fetched:
                 problems.append(f"{kind} ({fund}): SPIJ declares {declared}, the pages hold {fetched}")
-            if fetched:
-                counts.append({"kind": kind, "fund": fund, "declared": declared, "fetched": fetched})
+            counts.append({"kind": kind, "fund": fund, "declared": declared, "fetched": fetched})
     if not rows:
         problems.append(f"no pages under {pages}")
     if problems:
@@ -186,7 +191,7 @@ def build(pages: Path, out: Path) -> None:
     (out / "spij-catalog.jsonl").write_bytes(body)
     manifest = {
         "source": "MINJUSDH SPIJ (https://spij.minjus.gob.pe), search listing",
-        "fetched_at": datetime.fromtimestamp(newest, tz=timezone.utc).strftime("%Y-%m-%d"),
+        "fetched_at": datetime.fromtimestamp(oldest, tz=timezone.utc).strftime("%Y-%m-%d"),
         "norms": len(ordered),
         "sha256": hashlib.sha256(body).hexdigest(),
         "kinds": counts,
@@ -206,11 +211,12 @@ def main() -> int:
     build_cmd = commands.add_parser("build", help="check the saved pages and write the catalog")
     build_cmd.add_argument("--pages", type=Path, required=True)
     build_cmd.add_argument("--out", type=Path, required=True)
+    build_cmd.add_argument("--kind", action="append", help="a SPIJ norm kind; repeatable")
     args = parser.parse_args()
     if args.command == "fetch":
         fetch(args.pages, args.kind or DEFAULT_KINDS)
     else:
-        build(args.pages, args.out)
+        build(args.pages, args.out, args.kind or DEFAULT_KINDS)
     return 0
 
 
