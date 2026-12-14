@@ -131,8 +131,88 @@ pub struct CitedArticle {
 pub struct UncheckedMention {
     pub quote: String,
     /// `norm_not_identified`, `norm_ambiguous`, `article_ambiguous`, `norm_not_in_index`,
-    /// `norm_repealed` or `quote_not_in_text`.
+    /// `norm_without_text`, `norm_not_listed`, `norm_repealed` or `quote_not_in_text`.
     pub reason: String,
+    /// The norm as SPIJ lists it, when the index knows it exists but holds no text for it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub norm: Option<CatalogNorm>,
+}
+
+/// A norm as SPIJ lists it, whether or not the index holds its articles.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct CatalogNorm {
+    pub spij_id: String,
+    /// SPIJ's own name for the kind: `LEY`, `DECRETO LEGISLATIVO`, `DECRETO SUPREMO`...
+    pub kind: String,
+    pub number: String,
+    pub title: String,
+    pub published: Option<String>,
+    pub issuer: String,
+    /// The set SPIJ files it under: `vigente`, or `historico` for norms it keeps as no longer
+    /// in force. `vigente` alone does not prove a norm is in force.
+    pub fund: String,
+    /// 0: listed, no text. 3: text indexed and verified.
+    pub level: u8,
+    /// The norm's id in the article index, when its text is there.
+    pub law_id: Option<String>,
+    pub spij_url: String,
+}
+
+/// The catalog an index was built with.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CatalogInfo {
+    pub fetched_at: String,
+    pub sha256: String,
+    pub norms: usize,
+}
+
+/// One kind of norm in one of SPIJ's two sets.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct KindCoverage {
+    pub kind: String,
+    pub fund: String,
+    /// How many SPIJ said it holds when the catalog was fetched; 0 for kinds it did not walk.
+    pub declared_by_spij: usize,
+    pub cataloged: usize,
+    pub with_text: usize,
+}
+
+/// A norm the indexed articles name and the index has no text for.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MissingNorm {
+    pub kind: String,
+    pub number: String,
+    pub title: String,
+    pub fund: String,
+    pub spij_id: Option<String>,
+    pub citing_articles: usize,
+}
+
+/// Where the norms named inside the indexed articles stand.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct CitedCoverage {
+    pub norms: usize,
+    pub with_text: usize,
+    pub listed_without_text: usize,
+    /// The catalog holds every kind the number could be filed under, and none has it.
+    pub not_listed: usize,
+    /// The catalog does not hold every kind the number could be filed under.
+    pub unknown: usize,
+    pub citing_articles: usize,
+    pub citing_articles_with_text: usize,
+    pub citing_articles_listed: usize,
+    pub citing_articles_unplaced: usize,
+    pub top_missing: Vec<MissingNorm>,
+}
+
+/// How much of what SPIJ lists the index holds.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CoverageReport {
+    pub catalog: Option<CatalogInfo>,
+    pub cataloged: usize,
+    pub with_text: usize,
+    pub kinds: Vec<KindCoverage>,
+    pub cited: CitedCoverage,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

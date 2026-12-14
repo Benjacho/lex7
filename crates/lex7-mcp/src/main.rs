@@ -21,6 +21,7 @@ fn main() -> Result<()> {
         "ref" => cmd_ref(&args[1..]),
         "verify" => cmd_verify(&args[1..]),
         "congreso" => cmd_congreso(&args[1..]),
+        "coverage" => cmd_coverage(&args[1..]),
         "-h" | "--help" | "help" => {
             print_usage();
             Ok(())
@@ -33,11 +34,12 @@ fn print_usage() {
     eprintln!(
         "lex7-mcp {} — Context7 for Peruvian Law (powered by leyes-pe)\n\n\
          USAGE:\n\
-           lex7-mcp ingest   --snapshot <DIR> --out <DB> [--articles <JSONL>]\n\
+           lex7-mcp ingest   --snapshot <DIR> --out <DB> [--articles <JSONL>] [--catalog <DIR>]\n\
            lex7-mcp serve    --db <DB>\n\
            lex7-mcp ref      --db <DB> <LAW> <ARTICLE>\n\
            lex7-mcp verify   --db <DB> [--citations <JSON>] <FILE|->\n\
-           lex7-mcp congreso --db <DB> [--pl <ID>] [--law <LAW>] [--query <Q>]",
+           lex7-mcp congreso --db <DB> [--pl <ID>] [--law <LAW>] [--query <Q>]\n\
+           lex7-mcp coverage --db <DB> [--check]",
         env!("CARGO_PKG_VERSION")
     );
 }
@@ -69,8 +71,9 @@ fn cmd_ingest(args: &[String]) -> Result<()> {
         .unwrap_or_else(|| "data/snapshots/leyes-pe-v0.3.0".to_string());
     let out = flag_value(args, "--out").unwrap_or_else(|| "data/lex7.sqlite".to_string());
     let articles = flag_value(args, "--articles").map(PathBuf::from);
+    let catalog = flag_value(args, "--catalog").map(PathBuf::from);
 
-    let meta = LexStore::ingest(&snapshot, articles.as_deref(), &out)?;
+    let meta = LexStore::ingest_with_catalog(&snapshot, articles.as_deref(), catalog.as_deref(), &out)?;
     println!("{}", serde_json::to_string_pretty(&meta)?);
     Ok(())
 }
@@ -188,5 +191,30 @@ fn cmd_congreso(args: &[String]) -> Result<()> {
     let store = LexStore::open(&db)?;
     let res = store.query_congreso(query.as_deref(), pl.as_deref(), law.as_deref(), 20)?;
     println!("{}", serde_json::to_string_pretty(&res)?);
+    Ok(())
+}
+
+fn cmd_coverage(args: &[String]) -> Result<()> {
+    let db = flag_value(args, "--db").unwrap_or_else(|| "data/lex7.sqlite".to_string());
+    let store = LexStore::open(&db)?;
+    let report = store.coverage()?;
+    println!("{}", serde_json::to_string_pretty(&report)?);
+
+    // --check: the catalog must hold what SPIJ declared, and count every norm of the index.
+    if args.iter().any(|a| a == "--check") {
+        let mut problems: Vec<String> = report
+            .kinds
+            .iter()
+            .filter(|k| k.cataloged < k.declared_by_spij)
+            .map(|k| format!("{} ({}): SPIJ declares {}, the catalog holds {}", k.kind, k.fund, k.declared_by_spij, k.cataloged))
+            .collect();
+        let laws = store.meta()?.laws_count;
+        if report.with_text != laws {
+            problems.push(format!("{laws} norms have text, the catalog counts {}", report.with_text));
+        }
+        if !problems.is_empty() {
+            bail!("norm catalog is incomplete: {}", problems.join("; "));
+        }
+    }
     Ok(())
 }

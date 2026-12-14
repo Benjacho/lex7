@@ -10,13 +10,14 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;
 use unicode_normalization::UnicodeNormalization;
 
+use crate::catalog::CatalogLookup;
 use crate::model::{
-    ArticleFinding, ArticleStatus, CitationIssue, CongressBillRecord, CongressFindingRecord,
+    ArticleFinding, CatalogNorm, ArticleStatus, CitationIssue, CongressBillRecord, CongressFindingRecord,
     CongressQueryResult, LeanTheoremRef, NormSummary, RefCheckResult, SearchHit, SnapshotMeta,
     CitedArticle, UncheckedMention, VerifiedCitation, VerifyReport,
 };
 
-const SPIJ_BASE: &str = "https://spij.minjus.gob.pe/spij-ext-web/#/detallenorma/";
+pub(crate) const SPIJ_BASE: &str = "https://spij.minjus.gob.pe/spij-ext-web/#/detallenorma/";
 const LEYES_PE_BLOB_BASE: &str = "https://github.com/crafter-research/leyes-pe/blob/v0.3.0/";
 
 /// How an explicit citation opens: the article designation and whatever sits between it and the norm.
@@ -61,7 +62,7 @@ const BRIDGE_GUARDS: &[&str] = &[
 ];
 
 pub struct LexStore {
-    conn: Connection,
+    pub(crate) conn: Connection,
 }
 
 impl LexStore {
@@ -77,6 +78,17 @@ impl LexStore {
     pub fn ingest(
         snapshot_dir: impl AsRef<Path>,
         articles_jsonl: Option<&Path>,
+        out_db: impl AsRef<Path>,
+    ) -> Result<SnapshotMeta> {
+        Self::ingest_with_catalog(snapshot_dir, articles_jsonl, None, out_db)
+    }
+
+    /// `ingest`, plus the catalog of norms SPIJ lists (the directory `scripts/spij-catalog.py`
+    /// writes), so the index can tell a norm it has no text for from one that does not exist.
+    pub fn ingest_with_catalog(
+        snapshot_dir: impl AsRef<Path>,
+        articles_jsonl: Option<&Path>,
+        catalog_dir: Option<&Path>,
         out_db: impl AsRef<Path>,
     ) -> Result<SnapshotMeta> {
         let snapshot_dir = snapshot_dir.as_ref();
@@ -400,6 +412,10 @@ impl LexStore {
 
         // Load Lean 4 theorem source locations & article-level findings (automated + deep_read + hierarchy)
         ingest_article_findings(&tx, snapshot_dir)?;
+
+        if let Some(dir) = catalog_dir {
+            crate::catalog::ingest_catalog(&tx, dir)?;
+        }
 
         // Save meta
         let mut stmt_meta =
@@ -963,6 +979,7 @@ impl LexStore {
                             unchecked.push(UncheckedMention {
                                 quote,
                                 reason: reason.to_string(),
+                                norm: None,
                             });
                             continue;
                         }
@@ -1116,13 +1133,13 @@ impl LexStore {
             };
             listed_numbers.insert(article.clone());
             if article.is_empty() {
-                unchecked.push(UncheckedMention { quote: label, reason: "article_ambiguous".to_string() });
+                unchecked.push(UncheckedMention { quote: label, reason: "article_ambiguous".to_string(), norm: None });
                 continue;
             }
             // A citation that is not in the document is not verified, however real the article.
             if let Some(haystack) = &haystack {
                 if quote.is_empty() || !haystack.contains(&squash(quote)) {
-                    unchecked.push(UncheckedMention { quote: label, reason: "quote_not_in_text".to_string() });
+                    unchecked.push(UncheckedMention { quote: label, reason: "quote_not_in_text".to_string(), norm: None });
                     continue;
                 }
             }
@@ -1135,21 +1152,26 @@ impl LexStore {
                 .find(|(abbr, _)| *abbr == law)
                 .map_or(law, |(_, id)| *id);
             // A name that only resembles a norm of the index is a different norm.
+            let (placed, listed_norm) = self.place_norm(law);
             let found = match self.confident_norm(law)? {
                 Some(norm) => self.get_article(&norm.id, &article).ok(),
-                None => None,
+                // The name may still carry the number of an indexed norm.
+                None => listed_norm
+                    .as_ref()
+                    .and_then(|norm| norm.law_id.as_deref())
+                    .and_then(|law_id| self.get_article(law_id, &article).ok()),
             };
             let Some(res) = found else {
                 // Not a norm of the index; it may still be one known to be repealed.
                 let repealed = self.repealed_law_mentions(law)?.into_iter().next();
-                let reason = if repealed.is_some() { "norm_repealed" } else { "norm_not_in_index" };
+                let reason = if repealed.is_some() { "norm_repealed" } else { placed };
                 if let Some(mut issue) = repealed {
                     if !issues.iter().any(|i| i.kind == issue.kind && i.law_id == issue.law_id) {
                         issue.quote = label.clone();
                         issues.push(issue);
                     }
                 }
-                unchecked.push(UncheckedMention { quote: label, reason: reason.to_string() });
+                unchecked.push(UncheckedMention { quote: label, reason: reason.to_string(), norm: listed_norm });
                 continue;
             };
             if !listed.insert((res.law_id.clone(), res.article.clone())) {
@@ -1230,6 +1252,16 @@ impl LexStore {
         Ok(build_report(read.snapshot, issues, verified, unchecked, notice))
     }
 
+    /// Why a norm the article index does not hold cannot be checked: SPIJ lists it and there is
+    /// no text for it (the norm comes back), SPIJ lists no such norm, or the catalog cannot tell.
+    fn place_norm(&self, name: &str) -> (&'static str, Option<CatalogNorm>) {
+        match self.catalog_lookup(name) {
+            CatalogLookup::Listed(found) => ("norm_without_text", found.into_iter().next()),
+            CatalogLookup::NotListed { .. } => ("norm_not_listed", None),
+            CatalogLookup::Unknown => ("norm_not_in_index", None),
+        }
+    }
+
     /// Reads the citations the explicit pattern misses and looks each one up. A mention whose
     /// norm cannot be told from the text comes back unchecked, never guessed.
     fn extended_citations(&self, text: &str, settled_starts: &HashSet<usize>) -> Vec<ExtendedCitation> {
@@ -1271,6 +1303,15 @@ impl LexStore {
                 }
                 Some((query, end + whole.end(), false))
             });
+            // A norm written out by kind and number ("del Decreto Legislativo N° 1341"), which
+            // the names above do not spell.
+            let direct = direct.or_else(|| {
+                let span = crate::catalog::designation_after(&text[end..])?;
+                if next_start.is_some_and(|next| end + span.start > next) {
+                    return None;
+                }
+                Some((text[end + span.start..end + span.end].to_string(), end + span.end, false))
+            });
             norms[i] = direct.or_else(|| {
                 let next = next_start?;
                 let gap = &text[end..next];
@@ -1289,6 +1330,7 @@ impl LexStore {
                     out.push(ExtendedCitation::Unchecked(UncheckedMention {
                         quote: excerpt(text, start, end + 40),
                         reason: "norm_not_identified".to_string(),
+                        norm: None,
                     }));
                 }
                 continue;
@@ -1326,10 +1368,14 @@ impl LexStore {
                         quote: quote.clone(),
                         guess,
                     }),
-                    Err(_) => out.push(ExtendedCitation::Unchecked(UncheckedMention {
-                        quote: quote.clone(),
-                        reason: "norm_not_in_index".to_string(),
-                    })),
+                    Err(_) => {
+                        let (reason, norm) = self.place_norm(query);
+                        out.push(ExtendedCitation::Unchecked(UncheckedMention {
+                            quote: quote.clone(),
+                            reason: reason.to_string(),
+                            norm,
+                        }));
+                    }
                 }
             }
         }
@@ -1870,6 +1916,31 @@ CREATE TABLE article_findings (
 );
 
 CREATE INDEX idx_article_findings_law_art ON article_findings (law_id, art_num);
+
+-- Every norm SPIJ lists, with or without text in `articles`. Empty when no catalog was ingested.
+CREATE TABLE norms (
+    spij_id TEXT PRIMARY KEY,
+    kind TEXT NOT NULL,
+    number TEXT NOT NULL,
+    number_key TEXT NOT NULL,
+    title TEXT NOT NULL,
+    published TEXT,
+    issuer TEXT NOT NULL,
+    fund TEXT NOT NULL,
+    level INTEGER NOT NULL,
+    law_id TEXT
+);
+
+CREATE INDEX idx_norms_number ON norms (number_key);
+
+-- The kinds the catalog walked in full, with the count SPIJ declared for each.
+CREATE TABLE catalog_kinds (
+    kind TEXT NOT NULL,
+    fund TEXT NOT NULL,
+    declared INTEGER NOT NULL,
+    fetched INTEGER NOT NULL,
+    PRIMARY KEY (kind, fund)
+);
 "#;
 
 fn resolve_theorem_ref(name: &str, locs: &HashMap<String, (String, i64)>) -> LeanTheoremRef {

@@ -2,6 +2,7 @@ use std::time::Instant;
 
 use serde_json::{Value, json};
 
+use crate::catalog::CatalogLookup;
 use crate::model::CitedArticle;
 use crate::store::LexStore;
 
@@ -177,7 +178,7 @@ pub fn tool_definitions() -> Value {
         {
             "name": "resolve_norm",
             "title": "Resolve Peruvian Legal Norm",
-            "description": "Resolve a fuzzy Peruvian legal norm name or identifier (e.g. 'LPAG', 'Ley del IGV', 'Ley 32069', 'Código Civil', 'D.S. 055-99-EF') to its canonical SPIJ ID, status (in_force/repealed), replacement norm, and whether the index is complete.",
+            "description": "Resolve a fuzzy Peruvian legal norm name or identifier (e.g. 'LPAG', 'Ley del IGV', 'Ley 32069', 'Código Civil', 'D.S. 055-99-EF') to its canonical SPIJ ID, status (in_force/repealed), replacement norm, and whether the index is complete. `matches` are the norms whose articles lex7 holds. When the query carries a kind and number ('Ley 30933', 'Decreto Legislativo 1341', 'D.S. 004-2019-JUS'), `catalog` says what SPIJ lists under it even when lex7 has no text: `listed` with the norm's title, publication date and `fund` (`historico` means SPIJ files it as no longer in force; `vigente` alone does not prove it is in force) and `level` (0: no text in lex7, 3: text indexed), or `not_listed` when SPIJ has no norm of that kind with that number.",
             "annotations": readonly,
             "inputSchema": {
                 "type": "object",
@@ -191,7 +192,7 @@ pub fn tool_definitions() -> Value {
         {
             "name": "get_article",
             "title": "Get Official SPIJ Article & Findings",
-            "description": "Verify whether a specific article of a Peruvian norm is in_force, repealed, missing, or unverifiable against the official MINJUSDH SPIJ snapshot, return its verbatim official text, and include any machine-checked Lean 4 statutory findings/theorems (with exact GitHub line links) attached to that article.",
+            "description": "Verify whether a specific article of a Peruvian norm is in_force, repealed, missing, or unverifiable against the official MINJUSDH SPIJ snapshot, return its verbatim official text, and include any machine-checked Lean 4 statutory findings/theorems (with exact GitHub line links) attached to that article. For a norm lex7 holds no text for, the answer is `unverifiable` with reason `norm_without_text` and the norm as SPIJ lists it (it exists; its articles cannot be checked here), or `norm_not_listed` when SPIJ has no norm of that kind with that number.",
             "annotations": readonly,
             "inputSchema": {
                 "type": "object",
@@ -220,7 +221,7 @@ pub fn tool_definitions() -> Value {
         {
             "name": "verify_citations",
             "title": "Audit Peruvian Legal Citations",
-            "description": "Check Peruvian statutory citations against the official consolidated text (SPIJ): does each article exist, is it in force, is the law repealed. YOU read the document and lex7 checks it: pass `citations` with EVERY article the text cites, including the ones written loosely (an abbreviation, a Roman numeral, 'el citado artículo', an article whose law is named sentences earlier), each with the law you read it as, the article, and the literal words of the text. Name the exact norm: when the text means an earlier version or a replaced law, say which one with its number ('Código Procesal Constitucional de 2004, Ley 28237', not just 'Código Procesal Constitucional', which is today's Ley 31307). Pass the full `text` as well: lex7 confirms every quote is really in it, reads it on its own, and reports the citations your list left out (`source: \"text\"`). Every citation comes back either in `verified_citations` (status in_force, repealed, missing or unverifiable, with the article's `heading` so you can confirm it is the provision the text means) or in `unchecked` with a reason: norm_not_in_index, norm_repealed, quote_not_in_text, norm_not_identified, norm_ambiguous, article_ambiguous. Zero counts never mean a clean text: read `notice` and `unchecked`. Also flags repealed laws and extinct agencies (OSCE, CNM, CONASEV) named in the text. Sending only `text` still works, but then lex7 reads citations with fixed patterns and misses unusual forms. Case law (TC, Corte Suprema) is not covered.",
+            "description": "Check Peruvian statutory citations against the official consolidated text (SPIJ): does each article exist, is it in force, is the law repealed. YOU read the document and lex7 checks it: pass `citations` with EVERY article the text cites, including the ones written loosely (an abbreviation, a Roman numeral, 'el citado artículo', an article whose law is named sentences earlier), each with the law you read it as, the article, and the literal words of the text. Name the exact norm: when the text means an earlier version or a replaced law, say which one with its number ('Código Procesal Constitucional de 2004, Ley 28237', not just 'Código Procesal Constitucional', which is today's Ley 31307). Pass the full `text` as well: lex7 confirms every quote is really in it, reads it on its own, and reports the citations your list left out (`source: \"text\"`). Every citation comes back either in `verified_citations` (status in_force, repealed, missing or unverifiable, with the article's `heading` so you can confirm it is the provision the text means) or in `unchecked` with a reason: norm_without_text (SPIJ lists the norm, returned in `norm` with its title, date and `fund`, but lex7 has no text to check the article against; `fund: historico` means SPIJ files it as no longer in force), norm_not_listed (SPIJ has no norm of that kind with that number: check the number), norm_not_in_index (lex7 cannot tell which norm it is or whether it exists), norm_repealed, quote_not_in_text, norm_not_identified, norm_ambiguous, article_ambiguous. Zero counts never mean a clean text: read `notice` and `unchecked`. Also flags repealed laws and extinct agencies (OSCE, CNM, CONASEV) named in the text. Sending only `text` still works, but then lex7 reads citations with fixed patterns and misses unusual forms. Case law (TC, Corte Suprema) is not covered.",
             "annotations": readonly,
             "inputSchema": {
                 "type": "object",
@@ -260,6 +261,17 @@ pub fn tool_definitions() -> Value {
     ])
 }
 
+/// What SPIJ lists under the kind and number a query carries; nothing when it carries none.
+fn catalog_answer(store: &LexStore, query: &str) -> Option<Value> {
+    match store.catalog_lookup(query) {
+        CatalogLookup::Listed(found) => Some(json!({ "status": "listed", "norms": found })),
+        CatalogLookup::NotListed { kind, number } => {
+            Some(json!({ "status": "not_listed", "kind": kind, "number": number }))
+        }
+        CatalogLookup::Unknown => None,
+    }
+}
+
 fn dispatch_tool(store: &LexStore, name: &str, args: &Value) -> anyhow::Result<Value> {
     match name {
         "resolve_norm" => {
@@ -269,7 +281,11 @@ fn dispatch_tool(store: &LexStore, name: &str, args: &Value) -> anyhow::Result<V
                 .ok_or_else(|| anyhow::anyhow!("missing required parameter 'query'"))?;
             let limit = args.get("limit").and_then(|v| v.as_u64()).unwrap_or(5) as usize;
             let matches = store.resolve_norm(q, limit)?;
-            Ok(json!({ "query": q, "count": matches.len(), "matches": matches }))
+            let mut out = json!({ "query": q, "count": matches.len(), "matches": matches });
+            if let Some(catalog) = catalog_answer(store, q) {
+                out["catalog"] = catalog;
+            }
+            Ok(out)
         }
         "get_article" => {
             let law = args
@@ -280,8 +296,40 @@ fn dispatch_tool(store: &LexStore, name: &str, args: &Value) -> anyhow::Result<V
                 .get("article")
                 .and_then(|v| v.as_str())
                 .ok_or_else(|| anyhow::anyhow!("missing required parameter 'article'"))?;
-            let res = store.get_article(law, article)?;
-            Ok(serde_json::to_value(res)?)
+            match store.get_article(law, article) {
+                Ok(res) => Ok(serde_json::to_value(res)?),
+                // Not a norm of the article index: say whether it exists at all.
+                Err(err) => match store.catalog_lookup(law) {
+                    CatalogLookup::Listed(found) => {
+                        let norm = &found[0];
+                        if let Some(res) = norm.law_id.as_deref().and_then(|id| store.get_article(id, article).ok()) {
+                            return Ok(serde_json::to_value(res)?);
+                        }
+                        Ok(json!({
+                            "status": "unverifiable",
+                            "reason": "norm_without_text",
+                            "article": article,
+                            "norm": norm,
+                            "explanation": format!(
+                                "SPIJ lista {} N.° {} ({}), pero lex7 no tiene su texto: el artículo no se puede verificar aquí.{}",
+                                norm.kind,
+                                norm.number,
+                                norm.title,
+                                if norm.fund == "historico" { " SPIJ la archiva como norma que ya no rige." } else { "" }
+                            ),
+                        }))
+                    }
+                    CatalogLookup::NotListed { kind, number } => Ok(json!({
+                        "status": "unverifiable",
+                        "reason": "norm_not_listed",
+                        "article": article,
+                        "explanation": format!(
+                            "SPIJ no lista ninguna norma de tipo {kind} con el número {number}. Revise el número y el tipo de norma."
+                        ),
+                    })),
+                    CatalogLookup::Unknown => Err(err),
+                },
+            }
         }
         "search_articles" => {
             let query = args

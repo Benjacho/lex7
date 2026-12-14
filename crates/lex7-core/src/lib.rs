@@ -1,9 +1,11 @@
 pub mod bench;
+pub mod catalog;
 pub mod mcp;
 pub mod model;
 pub mod store;
 
 pub use model::*;
+pub use catalog::CatalogLookup;
 pub use store::LexStore;
 
 #[cfg(test)]
@@ -544,6 +546,161 @@ mod tests {
         assert_eq!(report.verified_citations.len(), 1);
         assert_eq!(report.verified_citations[0].article, "1969");
 
+        let _ = std::fs::remove_file(db_path);
+    }
+
+    /// A store whose catalog walked `kinds` in full and lists three norms without text, plus
+    /// the Ley 29733 the index holds.
+    fn build_cataloged_store(tag: &str, kinds: &[&str]) -> (LexStore, PathBuf) {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).parent().unwrap().parent().unwrap().to_path_buf();
+        let snap = root.join("data/snapshots/leyes-pe-v0.3.0");
+        let dir = std::env::temp_dir().join(format!("lex7_catalog_{tag}_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let rows = [
+            json!({"spij_id": "H1233998", "kind": "LEY", "number": "30933", "fund": "vigente", "published": "2019-04-24",
+                   "issuer": "CONGRESO DE LA REPUBLICA",
+                   "title": "Ley que regula el procedimiento especial de desalojo con intervención notarial"}),
+            json!({"spij_id": "H911269", "kind": "LEY", "number": "28677", "fund": "historico", "published": "2006-03-01",
+                   "issuer": "CONGRESO DE LA REPUBLICA", "title": "Ley de la Garantía Mobiliaria"}),
+            json!({"spij_id": "H1171660", "kind": "DECRETO LEGISLATIVO", "number": "1341", "fund": "historico",
+                   "published": "2017-01-07", "issuer": "PODER EJECUTIVO",
+                   "title": "Decreto Legislativo que modifica la Ley Nº 30225, Ley de Contrataciones del Estado"}),
+            json!({"spij_id": "H1034642", "kind": "LEY", "number": "29733", "fund": "vigente", "published": "2011-07-03",
+                   "issuer": "CONGRESO DE LA REPUBLICA", "title": "Ley de protección de datos personales"}),
+        ];
+        let body: String = rows.iter().map(|row| format!("{row}\n")).collect();
+        std::fs::write(dir.join("spij-catalog.jsonl"), body).unwrap();
+        let manifest = json!({
+            "fetched_at": "2026-12-14",
+            "sha256": "fixture",
+            "norms": rows.len(),
+            "kinds": kinds.iter().map(|kind| json!({"kind": kind, "fund": "vigente", "declared": 1, "fetched": 1})).collect::<Vec<_>>(),
+        });
+        std::fs::write(dir.join("spij-catalog.manifest.json"), manifest.to_string()).unwrap();
+
+        let db_path = std::env::temp_dir().join(format!("lex7_test_{tag}_{}.sqlite", std::process::id()));
+        LexStore::ingest_with_catalog(&snap, None, Some(&dir), &db_path).expect("ingest with catalog");
+        let _ = std::fs::remove_dir_all(dir);
+        (LexStore::open(&db_path).expect("open db"), db_path)
+    }
+
+    #[test]
+    fn tells_a_norm_without_text_from_one_that_does_not_exist() {
+        use crate::CatalogLookup;
+
+        let (store, db_path) = build_cataloged_store("catalog", &["LEY", "DECRETO LEGISLATIVO"]);
+
+        // SPIJ lists the norm; the index has no articles for it.
+        let CatalogLookup::Listed(found) = store.catalog_lookup("Ley N° 30933") else {
+            panic!("Ley 30933 should be listed");
+        };
+        assert_eq!(found[0].spij_id, "H1233998");
+        assert_eq!((found[0].level, found[0].law_id.as_deref()), (0, None));
+
+        // A norm of the index is listed with its text.
+        let CatalogLookup::Listed(found) = store.catalog_lookup("Ley 29733") else {
+            panic!("Ley 29733 should be listed");
+        };
+        assert_eq!((found[0].level, found[0].law_id.as_deref()), (3, Some("LEY-29733")));
+
+        // "No such norm" is only said where the catalog holds every kind the number could be
+        // filed under: a "Ley N" may also be a decreto ley or a resolución legislativa.
+        assert_eq!(
+            store.catalog_lookup("Decreto Legislativo 9999"),
+            CatalogLookup::NotListed { kind: "DECRETO LEGISLATIVO".to_string(), number: "9999".to_string() }
+        );
+        assert_eq!(store.catalog_lookup("Ley 99999"), CatalogLookup::Unknown);
+        assert_eq!(store.catalog_lookup("Ley Orgánica del Poder Judicial"), CatalogLookup::Unknown);
+        assert_eq!(store.catalog_lookup("Reglamento de la Ley 30933"), CatalogLookup::Unknown);
+
+        let text = "Según el artículo 5 de la Ley 30933, el artículo 3 de la Ley 28677, el artículo 2 del \
+                    Decreto Legislativo 9999 y el artículo 184 de la Ley Orgánica del Poder Judicial.";
+        let report = store
+            .verify_citation_list(
+                &[
+                    listed("Ley 30933", "5", "artículo 5 de la Ley 30933"),
+                    listed("Ley 28677", "3", "artículo 3 de la Ley 28677"),
+                    listed("Decreto Legislativo 9999", "2", "artículo 2 del Decreto Legislativo 9999"),
+                    listed("Ley Orgánica del Poder Judicial", "184", "artículo 184 de la Ley Orgánica del Poder Judicial"),
+                    listed("Ley N° 29733", "40", "artículo 40 de la Ley N° 29733"),
+                ],
+                None,
+            )
+            .unwrap();
+        let outcome: Vec<(&str, Option<&str>)> = report
+            .unchecked
+            .iter()
+            .map(|u| (u.reason.as_str(), u.norm.as_ref().map(|n| n.fund.as_str())))
+            .collect();
+        assert_eq!(
+            outcome,
+            vec![
+                ("norm_without_text", Some("vigente")),
+                ("norm_without_text", Some("historico")),
+                ("norm_not_listed", None),
+                ("norm_not_in_index", None),
+            ]
+        );
+        // The number alone finds a norm of the index.
+        assert_eq!(cited(&report), vec![("LEY-29733", "40")]);
+
+        // Reading the text on its own places the same norms.
+        let report = store.verify_citations(text).unwrap();
+        let mut reasons: Vec<&str> = report.unchecked.iter().map(|u| u.reason.as_str()).collect();
+        reasons.sort();
+        // A norm named without a number is not one the text reader can place.
+        assert_eq!(reasons, vec!["norm_not_identified", "norm_not_listed", "norm_without_text", "norm_without_text"]);
+
+        // The tools say the same thing.
+        let call = |tool: &str, args: serde_json::Value| -> serde_json::Value {
+            let response = handle_request(
+                &store,
+                &json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": tool, "arguments": args}}),
+            )
+            .unwrap();
+            serde_json::from_str(response["result"]["content"][0]["text"].as_str().unwrap()).unwrap()
+        };
+        let resolved = call("resolve_norm", json!({"query": "Ley 30933"}));
+        assert_eq!(resolved["count"], 0);
+        assert_eq!(resolved["catalog"]["status"], "listed");
+        assert_eq!(resolved["catalog"]["norms"][0]["spij_id"], "H1233998");
+        let article = call("get_article", json!({"law": "Ley 28677", "article": "3"}));
+        assert_eq!(article["reason"], "norm_without_text");
+        assert_eq!(article["norm"]["fund"], "historico");
+        let article = call("get_article", json!({"law": "Decreto Legislativo 9999", "article": "1"}));
+        assert_eq!(article["reason"], "norm_not_listed");
+
+        // Coverage counts every indexed norm, including the ones SPIJ's listing did not bring.
+        let coverage = store.coverage().unwrap();
+        assert_eq!(coverage.with_text, 85);
+        assert_eq!(coverage.cataloged, 85 + 3);
+
+        let _ = std::fs::remove_file(db_path);
+    }
+
+    #[test]
+    fn says_a_law_number_does_not_exist_once_its_whole_series_is_cataloged() {
+        use crate::CatalogLookup;
+
+        let (store, db_path) = build_cataloged_store(
+            "series",
+            &["LEY", "LEY ORGANICA", "LEY DE REFORMA CONSTITUCIONAL", "DECRETO LEY", "RESOLUCION LEGISLATIVA"],
+        );
+        assert_eq!(
+            store.catalog_lookup("Ley 99999"),
+            CatalogLookup::NotListed { kind: "LEY".to_string(), number: "99999".to_string() }
+        );
+        let _ = std::fs::remove_file(db_path);
+    }
+
+    #[test]
+    fn an_index_without_a_catalog_answers_as_before() {
+        use crate::CatalogLookup;
+
+        let (store, db_path) = build_test_store("nocatalog");
+        assert_eq!(store.catalog_lookup("Ley 30933"), CatalogLookup::Unknown);
+        assert!(store.get_article("Ley 30933", "5").is_err());
+        assert!(store.coverage().is_err());
         let _ = std::fs::remove_file(db_path);
     }
 }
