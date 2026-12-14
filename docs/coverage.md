@@ -20,7 +20,7 @@ where it is and blocks nothing else.
 | --- | --- | --- |
 | 0 | kind, number, title, publication date, issuer, SPIJ set | SPIJ search listing |
 | 1 | level 0, plus whether it is in force and what repealed it | reserved |
-| 2 | level 1, plus its articles, read automatically | reserved |
+| 2 | its articles, read from SPIJ with the leyes-pe reader | `scripts/spij-texts.py` |
 | 3 | articles checked by leyes-pe | leyes-pe release |
 
 SPIJ keeps two sets: `vigente` and `historico`, where it files norms it treats as no longer in
@@ -28,6 +28,57 @@ force. It files many norms in both (17,295 of the 72,841 kind-and-number pairs o
 so lex7 reports a norm as `historico` only when it is in no other set (1,902 pairs). That is a
 strong hint that the norm was repealed. `vigente` is not proof that a norm is in force: repealed
 norms are found there too.
+
+## Texts read from SPIJ
+
+leyes-pe holds 85 norms, which it also models and cross-checks. `scripts/spij-texts.py` adds text
+for norms it lacks, and for the parts of its norms that SPIJ keeps in another document. It reads
+them with the leyes-pe reader, pinned by checksum, so the text is read exactly as leyes-pe would
+read it. Nothing else of leyes-pe runs on these articles, and lex7 says so:
+
+- An answer built on one carries `text_level: read`, and its `spij_url` is the document the
+  article was read from. An article leyes-pe verified carries no `text_level`.
+- A norm whose whole text was read is level 2 in the catalog. A norm of leyes-pe that only gains
+  articles stays at level 3; its read articles are marked one by one.
+
+`data/texts/norms.json` declares each norm, the SPIJ documents its text comes from, and the
+number of its last article. A norm either is new or extends one of leyes-pe; an extension says
+which articles its document stands for (a range, or a list), and only those are replaced.
+
+```sh
+scripts/spij-texts.py fetch --raw <dir>
+scripts/spij-texts.py build --raw <dir> --reader <leyes-pe>/py --out <dir>
+```
+
+`build` refuses to write unless every norm reads whole: no article read twice, none in force
+without text, no number missing below the last, and a last article equal to the one declared. It
+writes `spij-texts.jsonl`, one article per line, and `spij-texts.manifest.json`, with the SHA-256
+of every SPIJ document it read and of its own output. The manifest is committed in `data/texts/`;
+the articles are a release asset pinned in `data/texts/texts.lock`, which
+`scripts/build-index.sh` downloads and verifies.
+
+What the texts hold today:
+
+| Norm | Why | Articles read |
+| --- | --- | --- |
+| Ley 29497, Nueva Ley Procesal del Trabajo | new | 73 |
+| D.S. 011-2019-JUS, TUO of Ley 27584 (proceso contencioso administrativo) | new | 49 |
+| D.S. 017-93-JUS, TUO of the Ley Orgánica del Poder Judicial | new; SPIJ files its text as an annex (`H759647`) apart from the decree | 323 |
+| Ley 26872, Ley de Conciliación | new | 51 |
+| Código Penal, articles 201 to 452 | SPIJ splits it in two documents; leyes-pe reads the first | 369 |
+| D.S. 003-97-TR, articles 97 to 106 | repealed with their title | 10 |
+| Código Civil, articles 659 and 659-F | SPIJ prints `Artículo 659 F.-`; leyes-pe read it as 659 | 2 |
+| Código Procesal Civil, articles 647 and 647-A | SPIJ prints `Artículo 647 A.-`; leyes-pe read it as 647 | 2 |
+
+The reader leaves out an article repealed together with its title or chapter, because SPIJ shows
+it in italics like any superseded text. Where the note under the heading says the title or
+chapter was repealed, `build` adds its articles as repealed, with that note as their text.
+
+The preregistered benchmark is drawn from leyes-pe alone. For an index with texts,
+`scripts/build-index.sh` also writes `base.sqlite`, the index of the leyes-pe snapshot with
+nothing added, and `scripts/index-gate.sh` regenerates the benchmark from it. Grade the stored
+runs against `base.sqlite` too: an answer that cites an article the texts corrected is graded
+differently against the full index.
 
 ## Building the catalog
 

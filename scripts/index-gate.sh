@@ -4,8 +4,11 @@
 #
 # Checks that the article count did not drop below the pinned index, that every article in
 # data/index-required.txt resolves as in force, that the norm catalog (when the index has one)
-# holds what SPIJ declared, and that the preregistered benchmark still regenerates
-# byte-identical. ALLOW_BENCHMARK_DRIFT=1 turns the last check into a warning.
+# holds what SPIJ declared, that the index holds the texts pinned in data/texts/texts.lock, and
+# that the preregistered benchmark still regenerates byte-identical. The benchmark is drawn from
+# leyes-pe alone: when base.sqlite sits beside the index (scripts/build-index.sh writes it for an
+# index with texts), it is regenerated from that. ALLOW_BENCHMARK_DRIFT=1 turns the last check
+# into a warning.
 set -euo pipefail
 
 DB="${1:?usage: index-gate.sh <index.sqlite> <meta.json>}"
@@ -47,9 +50,23 @@ else
   fail "$problem"
 fi
 
+TEXTS_MANIFEST="$ROOT_DIR/data/texts/spij-texts.manifest.json"
+if [ -f "$ROOT_DIR/data/texts/texts.lock" ]; then
+  texts_sha="$(grep -o '"articles_sha256": *"[0-9a-f]*"' "$TEXTS_MANIFEST" | grep -o '[0-9a-f]\{64\}' || true)"
+  if [ -n "$texts_sha" ] && $LEX7_MCP coverage --db "$DB" 2>/dev/null | grep -q "\"sha256\": \"$texts_sha\""; then
+    pass "index holds the pinned texts"
+  else
+    fail "index does not hold the texts pinned in data/texts/texts.lock"
+  fi
+fi
+
+BENCH_DB="$DB"
+if [ -f "$(dirname "$DB")/base.sqlite" ]; then
+  BENCH_DB="$(dirname "$DB")/base.sqlite"
+fi
 BENCH_OUT="$(mktemp -d)"
 trap 'rm -rf "$BENCH_OUT"' EXIT
-$LEX7_BENCH generate --db "$DB" --out-dir "$BENCH_OUT" > /dev/null
+$LEX7_BENCH generate --db "$BENCH_DB" --out-dir "$BENCH_OUT" > /dev/null
 while read -r expected path; do
   [ -n "$expected" ] || continue
   name="$(basename "$path")"
