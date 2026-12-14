@@ -1,7 +1,6 @@
 import { Head, Link } from '@inertiajs/react';
 import { ArrowRight, CheckCircle2, ExternalLink, XCircle } from 'lucide-react';
 import { useState } from 'react';
-import { McpConnectTabs } from '../components/McpConnectTabs';
 import { modeLabel, ParetoChart, shortModelName } from '../components/ParetoChart';
 import { SiteLayout } from '../layouts/SiteLayout';
 import type { LeaderboardPayload, SnapshotMeta } from '../types/lex7';
@@ -47,7 +46,7 @@ const REAL_CASES: RealComparison[] = [
         },
         withLex7: {
             label: 'Claude conectado a lex7',
-            tool: 'get_article("DS-055-99-EF", "34-A") · 0.7 ms',
+            tool: 'SPIJ · D.S. 055-99-EF, art. 34-A · 0.7 ms',
             time: '11 s · verificado en SPIJ',
             answer:
                 'Derogado. Fue suprimido por la Única Disposición Complementaria Derogatoria del Decreto Legislativo N.° 1116 (publicado el 07/07/2012). No debe citarse como norma vigente.',
@@ -70,7 +69,7 @@ const REAL_CASES: RealComparison[] = [
         },
         withLex7: {
             label: 'Claude conectado a lex7',
-            tool: 'get_article("DS-006-2026-JUS", "199") · 0.6 ms',
+            tool: 'SPIJ · D.S. 006-2026-JUS, art. 199 · 0.6 ms',
             time: '12 s · verificado en SPIJ',
             answer:
                 'El D.S. 006-2026-JUS retomó la numeración original de la Ley 27444: la multa coercitiva está en el art. 199 (vigente) y la prescripción en el art. 233. El art. 210 figura derogado.',
@@ -93,7 +92,7 @@ const REAL_CASES: RealComparison[] = [
         },
         withLex7: {
             label: 'Claude conectado a lex7',
-            tool: 'get_article("LEY-29733", "40") · 0.8 ms',
+            tool: 'SPIJ · Ley 29733, art. 40 · 0.8 ms',
             time: '14 s · SPIJ + conflicto verificado',
             answer:
                 'Choque de jerarquía: el art. 130.2 del Reglamento (100 UIT) excede el tope expreso del art. 40 de la Ley 29733 (10 UIT) y el art. 199.1 del TUO LPAG 2026. Prevalece la ley (art. 51 Const.).',
@@ -135,12 +134,12 @@ export default function Welcome({ meta, evalLeaderboard, devLeaderboard }: Welco
                     </p>
 
                     <div className="mt-10 flex flex-wrap items-center justify-center gap-3">
-                        <a
-                            href="#conectar"
+                        <Link
+                            href="/login"
                             className="inline-flex items-center gap-2 rounded bg-[#FAFAF9] px-5 py-3 text-sm font-medium text-[#0F0E0D] transition-colors hover:bg-white/85"
                         >
                             Conectar en 30 segundos
-                        </a>
+                        </Link>
                         <Link
                             href="/index"
                             className="inline-flex items-center gap-2 rounded border border-white/20 px-5 py-3 text-sm font-medium text-[#FAFAF9] transition-colors hover:border-white/50"
@@ -175,7 +174,7 @@ export default function Welcome({ meta, evalLeaderboard, devLeaderboard }: Welco
                         <div>
                             <div className="font-serif text-3xl md:text-4xl">30 s</div>
                             <div className="mt-1 text-xs text-white/50">
-                                Instalación en Claude o API
+                                Conexión en Claude y ChatGPT
                             </div>
                         </div>
                     </div>
@@ -396,36 +395,68 @@ export default function Welcome({ meta, evalLeaderboard, devLeaderboard }: Welco
                 </div>
             </section>
 
-            {/* FAST INSTALL */}
+            {/* 3-STEP CONNECT CLOSING */}
             <section id="conectar" className="bg-[#FAFAF9] py-24 md:py-32">
-                <div className="mx-auto grid max-w-[1280px] items-start gap-12 px-6 md:px-10 lg:grid-cols-12">
-                    <div className="lg:col-span-4">
-                        <h2 className="font-serif text-4xl font-normal tracking-[-0.02em] text-[#0F0E0D] md:text-5xl">
-                            Instálalo en 30 segundos.
-                        </h2>
-                        <p className="mt-4 text-sm text-[#5C5952]">
-                            Copia, pega en tu Claude o herramienta de IA, y verifica cada norma
-                            automáticamente.
-                        </p>
-                        <div className="mt-6 flex flex-col gap-2.5 text-sm">
+                <div className="mx-auto max-w-[1280px] px-6 md:px-10">
+                    <div className="flex flex-col justify-between gap-6 md:flex-row md:items-end">
+                        <div>
+                            <h2 className="font-serif text-4xl font-normal tracking-[-0.02em] text-[#0F0E0D] md:text-5xl">
+                                Listo en 30 segundos.
+                            </h2>
+                            <p className="mt-3 max-w-xl text-sm text-[#5C5952]">
+                                Sin instalar programas ni cambiar tu forma de trabajar. Conéctalo a
+                                Claude o ChatGPT una sola vez y verifica cada cita automáticamente.
+                            </p>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-3">
                             <Link
-                                href="/mcp"
-                                className="inline-flex items-center gap-1.5 font-medium text-[#0F0E0D] hover:opacity-70"
+                                href="/login"
+                                className="inline-flex items-center gap-2 rounded bg-[#0F0E0D] px-5 py-3 text-sm font-medium text-[#FAFAF9] transition-colors hover:bg-[#2A2825]"
                             >
-                                Buscar normas y ver guía completa
-                                <ArrowRight className="h-4 w-4" strokeWidth={1.35} />
+                                Entrar y conectar ahora
+                                <ArrowRight className="h-4 w-4" strokeWidth={1.4} />
                             </Link>
                             <Link
-                                href="/auditor"
-                                className="inline-flex items-center gap-1.5 text-[#5C5952] hover:text-[#0F0E0D]"
+                                href="/mcp"
+                                className="inline-flex items-center gap-2 rounded border border-[#D8D4CA] bg-white px-5 py-3 text-sm font-medium text-[#0F0E0D] transition-colors hover:border-[#0F0E0D]"
                             >
-                                O probar el verificador de citas (Beta)
-                                <ArrowRight className="h-4 w-4" strokeWidth={1.35} />
+                                Explorar normas vigentes
                             </Link>
                         </div>
                     </div>
-                    <div className="lg:col-span-8">
-                        <McpConnectTabs />
+
+                    <div className="mt-12 grid gap-px overflow-hidden rounded border border-[#E5E3DF] bg-[#E5E3DF] md:grid-cols-3">
+                        <div className="bg-white p-7">
+                            <span className="font-mono text-[11px] text-[#8A867E]">01</span>
+                            <h3 className="mt-3 font-serif text-2xl font-normal text-[#0F0E0D]">
+                                Entra con tu cuenta
+                            </h3>
+                            <p className="mt-2 text-xs leading-relaxed text-[#5C5952]">
+                                Inicia sesión con Google o correo corporativo para crear el espacio
+                                de tu estudio.
+                            </p>
+                        </div>
+                        <div className="bg-white p-7">
+                            <span className="font-mono text-[11px] text-[#8A867E]">02</span>
+                            <h3 className="mt-3 font-serif text-2xl font-normal text-[#0F0E0D]">
+                                Conecta Claude o ChatGPT
+                            </h3>
+                            <p className="mt-2 text-xs leading-relaxed text-[#5C5952]">
+                                Haz clic en “Conectar en Claude” o “ChatGPT” desde tu panel y
+                                autoriza el acceso en segundos.
+                            </p>
+                        </div>
+                        <div className="bg-white p-7">
+                            <span className="font-mono text-[11px] text-[#8A867E]">03</span>
+                            <h3 className="mt-3 font-serif text-2xl font-normal text-[#0F0E0D]">
+                                Pregunta con respaldo oficial
+                            </h3>
+                            <p className="mt-2 text-xs leading-relaxed text-[#5C5952]">
+                                Cada norma, vigencia y proyecto de ley se contrasta en tiempo real
+                                contra el SPIJ y el Congreso.
+                            </p>
+                        </div>
                     </div>
                 </div>
             </section>

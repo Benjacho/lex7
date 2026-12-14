@@ -13,24 +13,24 @@ interface McpPageProps {
 
 const TOOLS = [
     {
-        name: 'resolve_norm',
-        desc: 'Reconoce nombres usuales ("LPAG", "TUO del IGV", "Ley 32069").',
+        name: 'Identificación de normas',
+        desc: 'Reconoce nombres usuales ("LPAG", "TUO del IGV", "Ley 32069") y señala si fueron reemplazados.',
     },
     {
-        name: 'get_article',
-        desc: 'Devuelve vigencia exacta, texto oficial del SPIJ y alertas normativas.',
+        name: 'Vigencia y texto oficial',
+        desc: 'Devuelve el texto literal del SPIJ, si el artículo está vigente o derogado y alertas normativas.',
     },
     {
-        name: 'search_articles',
-        desc: 'Busca por palabra clave en 10,963 artículos consolidados.',
+        name: 'Búsqueda en 10,963 artículos',
+        desc: 'Encuentra artículos relevantes por concepto o palabra clave en milisegundos.',
     },
     {
-        name: 'verify_citations',
-        desc: 'Audita citas derogadas, inexistentes y entidades reemplazadas en un texto.',
+        name: 'Auditoría de citas en escritos',
+        desc: 'Detecta artículos derogados, inexistentes y entidades reemplazadas (OSCE → OECE, CNM → JNJ).',
     },
     {
-        name: 'query_congreso',
-        desc: 'Consulta proyectos del Congreso 2026–2031 y conflictos constitucionales.',
+        name: 'Congreso 2026–2031',
+        desc: 'Consulta proyectos de ley vigentes en trámite y sus conflictos constitucionales.',
     },
 ];
 
@@ -263,9 +263,9 @@ export default function Mcp({ meta, sampleNorms, mcpUrl }: McpPageProps) {
                             <div className="mt-4 divide-y divide-[#E5E3DF]">
                                 {TOOLS.map((t) => (
                                     <div key={t.name} className="py-3 first:pt-0 last:pb-0">
-                                        <code className="font-mono text-xs font-medium text-[#0F0E0D]">
+                                        <div className="text-xs font-medium text-[#0F0E0D]">
                                             {t.name}
-                                        </code>
+                                        </div>
                                         <p className="mt-1 text-xs text-[#5C5952]">{t.desc}</p>
                                     </div>
                                 ))}

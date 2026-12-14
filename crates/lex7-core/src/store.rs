@@ -44,7 +44,7 @@ const LAW_ABBREVIATIONS: &[(&str, &str)] = &[
 
 /// One article designation: a Título Preliminar numeral, or a number with an optional letter
 /// suffix and numerals ("431.1", "45-A", "2.24").
-const ART_NUM: &str = r"(?:TP-[IVXL]+\b|[IVXL]{1,6}\s+del\s+(?:T[ií]tulo\s+Preliminar\b|T\.\s?P\.|TP\b)|\d{1,4}(?:-[A-Z]{1,2})?\b[°º]?(?:\.\d{1,2}\b){0,2})";
+const ART_NUM: &str = r"(?:TP-[IVXL]+\b|[IVXL]{1,6}\s+del\s+(?:T[ií]tulo\s+Preliminar\b|T\.\s?P\.|TP\b)|\d{1,4}(?:-[A-Z]{1,2})?\b[°º]?(?:\.\d{1,2}\b){0,2}|(?-i:[IVXL]{1,6})\b)";
 
 /// Words that mean the norm after them is not the one the article belongs to.
 const BRIDGE_GUARDS: &[&str] = &[
@@ -973,13 +973,13 @@ impl LexStore {
             for found in self.extended_citations(text, &settled_starts) {
                 match found {
                     ExtendedCitation::Unchecked(mention) => unchecked.push(mention),
-                    ExtendedCitation::Checked { res, quote, inherited } => {
-                        // A norm inherited from a neighbouring citation is a guess: it may
-                        // confirm an article, never accuse one of not existing.
-                        if inherited && res.status == ArticleStatus::Missing {
+                    ExtendedCitation::Checked { res, quote, guess } => {
+                        // A guessed reading may confirm an article, never accuse one of not
+                        // existing.
+                        if let (Some(reason), ArticleStatus::Missing) = (guess, &res.status) {
                             unchecked.push(UncheckedMention {
                                 quote,
-                                reason: "norm_ambiguous".to_string(),
+                                reason: reason.to_string(),
                             });
                             continue;
                         }
@@ -1221,16 +1221,31 @@ impl LexStore {
             };
             let numbers = cap.name("nums").map(|m| m.as_str()).unwrap_or("");
             for number in patterns.number.find_iter(numbers) {
-                let article = patterns
-                    .base_number
-                    .find(number.as_str())
-                    .map(|m| m.as_str())
-                    .unwrap_or(number.as_str());
-                match self.get_article(query, article) {
+                // A Roman numeral on its own ("art. VI del Código Procesal Constitucional") is
+                // read as an article of the preliminary title, the only place codes use them.
+                let bare_roman = patterns.bare_roman.is_match(number.as_str());
+                let article = if bare_roman {
+                    format!("TP-{}", number.as_str())
+                } else {
+                    patterns
+                        .base_number
+                        .find(number.as_str())
+                        .map(|m| m.as_str())
+                        .unwrap_or(number.as_str())
+                        .to_string()
+                };
+                let guess = if *inherited {
+                    Some("norm_ambiguous")
+                } else if bare_roman {
+                    Some("article_ambiguous")
+                } else {
+                    None
+                };
+                match self.get_article(query, &article) {
                     Ok(res) => out.push(ExtendedCitation::Checked {
                         res: Box::new(res),
                         quote: quote.clone(),
-                        inherited: *inherited,
+                        guess,
                     }),
                     Err(_) => out.push(ExtendedCitation::Unchecked(UncheckedMention {
                         quote: quote.clone(),
@@ -1370,7 +1385,8 @@ enum ExtendedCitation {
     Checked {
         res: Box<RefCheckResult>,
         quote: String,
-        inherited: bool,
+        /// Set when the norm or the article was inferred: the reason to report if it is missing.
+        guess: Option<&'static str>,
     },
     Unchecked(UncheckedMention),
 }
@@ -1381,6 +1397,8 @@ struct ExtendedPatterns {
     number: Regex,
     /// The article itself, without numerals: "431" in "431.1".
     base_number: Regex,
+    /// A Roman numeral with no "del Título Preliminar" after it.
+    bare_roman: Regex,
     /// The norm an article belongs to, read from the text right after the mention.
     norm_after: Regex,
     /// What may join two mentions that share one norm: "y", "concordante con el".
@@ -1420,6 +1438,7 @@ fn extended_patterns() -> &'static ExtendedPatterns {
             mention: Regex::new(&mention).expect("mention pattern"),
             number: Regex::new(&["(?i)", ART_NUM].concat()).expect("number pattern"),
             base_number: Regex::new(r"^\d{1,4}(?:-[A-Za-z]{1,2})?").expect("base number pattern"),
+            bare_roman: Regex::new(r"^[IVXL]{1,6}$").expect("roman numeral pattern"),
             norm_after: Regex::new(&norm_after).expect("norm pattern"),
             chain: Regex::new(
                 r"(?i)^\s*(?:,\s*|,?\s*(?:y|e|o)\s+|,?\s*(?:concordante|concordad[oa]s?|en\s+concordancia|en\s+relaci[oó]n|en\s+conexi[oó]n)\s+con\s+)(?:(?:el|la|los|las)\s+)?$",

@@ -310,6 +310,22 @@ mod tests {
         assert_eq!(report.mentions_count, 0);
         assert!(report.notice.is_some());
 
+        // A Roman numeral is counted even without "del Título Preliminar" after it...
+        let report = store
+            .verify_citations(
+                "Conforme al art. VI del Código Procesal Constitucional y al Título Preliminar, \
+                 artículo VII, del Código Procesal Penal. El artículo IX es claro.",
+            )
+            .unwrap();
+        assert_eq!(cited(&report), vec![("DL-957", "TP-VII"), ("LEY-31307", "TP-VI")]);
+        assert_eq!(report.mentions_count, 3);
+        assert_eq!(report.unchecked[0].reason, "norm_not_identified");
+
+        // ...and a numeral the preliminary title does not reach is listed, not accused.
+        let report = store.verify_citations("Según el art. XL del Código Civil.").unwrap();
+        assert_eq!(report.critical_count, 0, "unexpected issues: {:?}", report.issues);
+        assert_eq!(report.unchecked[0].reason, "article_ambiguous");
+
         // A norm borrowed from the next citation may confirm an article, never accuse it.
         let report = store
             .verify_citations("El artículo 283 y el artículo 2 de la Constitución son aplicables.")

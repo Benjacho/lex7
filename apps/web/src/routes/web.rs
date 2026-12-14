@@ -2,13 +2,12 @@ use laravel::auth::{Authenticate, RedirectIfAuthenticated};
 use laravel::prelude::*;
 
 use crate::http::handlers::{
-    auditor, auth, benchmark, dashboard, mcp_docs, oauth_metadata, welcome,
+    auth, benchmark, dashboard, mcp_docs, oauth_metadata, welcome,
 };
 
 pub fn routes(route: &mut Router) {
     // Public pages
     route.get("/", welcome::show);
-    route.get("/auditor", auditor::show);
     route.get("/index", benchmark::index);
     route.get("/mcp", mcp_docs::show);
 

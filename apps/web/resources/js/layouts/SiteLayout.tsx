@@ -1,6 +1,7 @@
 import { Link, router, usePage } from '@inertiajs/react';
-import { ArrowUpRight, LogOut } from 'lucide-react';
+import { ArrowUpRight, LogOut, Menu, X } from 'lucide-react';
 import type { ReactNode } from 'react';
+import { useState } from 'react';
 import type { AuthUser, SnapshotMeta } from '../types/lex7';
 
 interface SiteLayoutProps {
@@ -13,14 +14,15 @@ export function SiteLayout({ children, darkHeader = false }: SiteLayoutProps) {
     const page = usePage<{ authUser?: AuthUser | null }>();
     const url = page.url;
     const authUser = page.props.authUser ?? null;
+    const [mobileOpen, setMobileOpen] = useState(false);
 
     const navItems = [
-        { href: '/auditor', label: 'Auditor de escritos' },
         { href: '/index', label: 'Índice de IA Legal' },
-        { href: '/mcp', label: 'Conectar a tu IA' },
+        { href: '/mcp', label: 'Cómo conectar' },
     ];
 
     const handleLogout = () => {
+        setMobileOpen(false);
         router.post('/logout');
     };
 
@@ -76,7 +78,9 @@ export function SiteLayout({ children, darkHeader = false }: SiteLayoutProps) {
                                     }
                                 >
                                     <span>Panel</span>
-                                    <span className="hidden opacity-65 sm:inline">· {authUser.name.split(' ')[0]}</span>
+                                    <span className="hidden opacity-65 sm:inline">
+                                        · {authUser.name.split(' ')[0]}
+                                    </span>
                                 </Link>
                                 <button
                                     type="button"
@@ -97,26 +101,84 @@ export function SiteLayout({ children, darkHeader = false }: SiteLayoutProps) {
                                     href="/login"
                                     className={
                                         darkHeader
-                                            ? 'text-xs text-white/70 transition-colors hover:text-white'
-                                            : 'text-xs text-[#5C5952] transition-colors hover:text-[#0F0E0D]'
+                                            ? 'hidden text-xs text-white/70 transition-colors hover:text-white sm:inline'
+                                            : 'hidden text-xs text-[#5C5952] transition-colors hover:text-[#0F0E0D] sm:inline'
                                     }
                                 >
                                     Iniciar sesión
                                 </Link>
                                 <Link
-                                    href="/mcp"
+                                    href="/login"
                                     className={
                                         darkHeader
                                             ? 'inline-flex items-center gap-1.5 rounded bg-[#FAFAF9] px-3.5 py-2 text-xs font-medium text-[#0F0E0D] transition-colors hover:bg-white/85'
                                             : 'inline-flex items-center gap-1.5 rounded bg-[#0F0E0D] px-3.5 py-2 text-xs font-medium text-[#FAFAF9] transition-colors hover:bg-[#2A2825]'
                                     }
                                 >
-                                    Conectar en 30 s
+                                    Empezar gratis
                                 </Link>
                             </>
                         )}
+
+                        <button
+                            type="button"
+                            onClick={() => setMobileOpen((v) => !v)}
+                            aria-label="Abrir menú"
+                            className={
+                                darkHeader
+                                    ? 'inline-flex h-8 w-8 items-center justify-center rounded border border-white/15 text-white/80 md:hidden'
+                                    : 'inline-flex h-8 w-8 items-center justify-center rounded border border-[#E5E3DF] text-[#0F0E0D] md:hidden'
+                            }
+                        >
+                            {mobileOpen ? (
+                                <X className="h-4 w-4" strokeWidth={1.6} />
+                            ) : (
+                                <Menu className="h-4 w-4" strokeWidth={1.6} />
+                            )}
+                        </button>
                     </div>
                 </div>
+
+                {/* Mobile navigation */}
+                {mobileOpen && (
+                    <div
+                        className={
+                            darkHeader
+                                ? 'border-t border-white/10 bg-[#0F0E0D] px-6 py-4 md:hidden'
+                                : 'border-t border-[#E5E3DF] bg-[#FAFAF9] px-6 py-4 md:hidden'
+                        }
+                    >
+                        <div className="flex flex-col gap-3">
+                            {navItems.map((item) => (
+                                <Link
+                                    key={item.href}
+                                    href={item.href}
+                                    onClick={() => setMobileOpen(false)}
+                                    className={
+                                        darkHeader
+                                            ? 'text-sm text-white/80 hover:text-white'
+                                            : 'text-sm text-[#3A3834] hover:text-[#0F0E0D]'
+                                    }
+                                >
+                                    {item.label}
+                                </Link>
+                            ))}
+                            {!authUser && (
+                                <Link
+                                    href="/login"
+                                    onClick={() => setMobileOpen(false)}
+                                    className={
+                                        darkHeader
+                                            ? 'text-sm font-medium text-white'
+                                            : 'text-sm font-medium text-[#0F0E0D]'
+                                    }
+                                >
+                                    Iniciar sesión
+                                </Link>
+                            )}
+                        </div>
+                    </div>
+                )}
             </header>
 
             <main className="flex-1">{children}</main>
@@ -140,14 +202,14 @@ export function SiteLayout({ children, darkHeader = false }: SiteLayoutProps) {
                     </div>
 
                     <div className="flex items-center gap-6 text-[#0F0E0D]">
-                        <Link href="/auditor" className="hover:opacity-70">
-                            Auditor
-                        </Link>
                         <Link href="/index" className="hover:opacity-70">
                             Índice IA
                         </Link>
                         <Link href="/mcp" className="hover:opacity-70">
                             Conectar
+                        </Link>
+                        <Link href={authUser ? '/dashboard' : '/login'} className="hover:opacity-70">
+                            {authUser ? 'Panel' : 'Iniciar sesión'}
                         </Link>
                         <a
                             href="https://github.com/Benjacho/lex7"

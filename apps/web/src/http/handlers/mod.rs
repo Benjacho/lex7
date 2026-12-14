@@ -1,4 +1,3 @@
-pub mod auditor;
 pub mod auth;
 pub mod benchmark;
 pub mod dashboard;

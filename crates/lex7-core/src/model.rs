@@ -111,7 +111,7 @@ pub struct VerifiedCitation {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct UncheckedMention {
     pub quote: String,
-    /// `norm_not_identified`, `norm_ambiguous` or `norm_not_in_index`.
+    /// `norm_not_identified`, `norm_ambiguous`, `article_ambiguous` or `norm_not_in_index`.
     pub reason: String,
 }
 
