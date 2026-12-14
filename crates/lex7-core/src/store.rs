@@ -13,7 +13,7 @@ use unicode_normalization::UnicodeNormalization;
 use crate::model::{
     ArticleFinding, ArticleStatus, CitationIssue, CongressBillRecord, CongressFindingRecord,
     CongressQueryResult, LeanTheoremRef, NormSummary, RefCheckResult, SearchHit, SnapshotMeta,
-    UncheckedMention, VerifiedCitation, VerifyReport,
+    CitedArticle, UncheckedMention, VerifiedCitation, VerifyReport,
 };
 
 const SPIJ_BASE: &str = "https://spij.minjus.gob.pe/spij-ext-web/#/detallenorma/";
@@ -476,6 +476,22 @@ impl LexStore {
     /// Resolve a fuzzy Peruvian norm query (e.g. "LPAG", "Ley 32069", "D.S. 055-99-EF",
     /// "TUO del IGV", "Constitución") into ranked canonical `NormSummary` matches.
     pub fn resolve_norm(&self, query: &str, limit: usize) -> Result<Vec<NormSummary>> {
+        Ok(self.scored_norms(query)?.into_iter().take(limit).map(|(_, n)| n).collect())
+    }
+
+    /// The norm a name certainly refers to: its id, an alias, its title, or a name whose every
+    /// word is in it. A partial resemblance ("Ley Orgánica del Poder Judicial" against "Ley
+    /// Orgánica del Poder Ejecutivo") is no match.
+    fn confident_norm(&self, query: &str) -> Result<Option<NormSummary>> {
+        Ok(self
+            .scored_norms(query)?
+            .into_iter()
+            .next()
+            .filter(|(score, _)| *score >= 600)
+            .map(|(_, norm)| norm))
+    }
+
+    fn scored_norms(&self, query: &str) -> Result<Vec<(i32, NormSummary)>> {
         let q_norm = normalize_text(query);
         let q_compact = compact_norm_id(query);
         if q_norm.is_empty() {
@@ -566,7 +582,7 @@ impl LexStore {
         }
 
         scored.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.id.cmp(&b.1.id)));
-        Ok(scored.into_iter().take(limit).map(|(_, n)| n).collect())
+        Ok(scored)
     }
 
     /// Verify an article reference against the SPIJ snapshot (4-state: in_force, repealed,
@@ -927,43 +943,10 @@ impl LexStore {
                     status: res.status.clone(),
                     quote: full_match.to_string(),
                     spij_url: res.spij_url.clone(),
+                    heading: if extended { res.heading.clone() } else { None },
+                    source: None,
                 });
-                match res.status {
-                    ArticleStatus::Missing => issues.push(CitationIssue {
-                        level: "critical".to_string(),
-                        kind: "missing_article".to_string(),
-                        title: format!("Artículo inexistente: {} art. {}", res.law_id, res.article),
-                        quote: full_match.to_string(),
-                        law_id: Some(res.law_id),
-                        article: Some(res.article),
-                        explanation: res.explanation,
-                        suggestion: Some(if res.reason == "beyond_preliminary_title" {
-                            "Verifica el numeral: el Título Preliminar de esta norma es más corto.".to_string()
-                        } else {
-                            format!(
-                                "Verifica la numeración vigente (último artículo registrado: {}).",
-                                res.max_num
-                            )
-                        }),
-                        spij_url: Some(res.spij_url),
-                    }),
-                    ArticleStatus::Repealed => issues.push(CitationIssue {
-                        level: "critical".to_string(),
-                        kind: if res.reason == "law_repealed" {
-                            "repealed_law_ref".to_string()
-                        } else {
-                            "repealed_article".to_string()
-                        },
-                        title: format!("Cita derogada: {} art. {}", res.law_id, res.article),
-                        quote: full_match.to_string(),
-                        law_id: Some(res.law_id),
-                        article: Some(res.article),
-                        explanation: res.explanation,
-                        suggestion: res.replaced_by.map(|r| format!("Reemplazada por: {r}")),
-                        spij_url: Some(res.spij_url),
-                    }),
-                    ArticleStatus::InForce | ArticleStatus::Unverifiable => {}
-                }
+                issues.extend(article_issue(&res, full_match));
             }
         }
 
@@ -992,83 +975,17 @@ impl LexStore {
                             status: res.status.clone(),
                             quote: quote.clone(),
                             spij_url: res.spij_url.clone(),
+                            heading: res.heading.clone(),
+                            source: None,
                         });
-                        match res.status {
-                            ArticleStatus::Missing => issues.push(CitationIssue {
-                                level: "critical".to_string(),
-                                kind: "missing_article".to_string(),
-                                title: format!("Artículo inexistente: {} art. {}", res.law_id, res.article),
-                                quote,
-                                law_id: Some(res.law_id),
-                                article: Some(res.article),
-                                explanation: res.explanation,
-                                suggestion: Some(if res.reason == "beyond_preliminary_title" {
-                                    "Verifica el numeral: el Título Preliminar de esta norma es más corto.".to_string()
-                                } else {
-                                    format!(
-                                        "Verifica la numeración vigente (último artículo registrado: {}).",
-                                        res.max_num
-                                    )
-                                }),
-                                spij_url: Some(res.spij_url),
-                            }),
-                            ArticleStatus::Repealed => issues.push(CitationIssue {
-                                level: "critical".to_string(),
-                                kind: if res.reason == "law_repealed" {
-                                    "repealed_law_ref".to_string()
-                                } else {
-                                    "repealed_article".to_string()
-                                },
-                                title: format!("Cita derogada: {} art. {}", res.law_id, res.article),
-                                quote,
-                                law_id: Some(res.law_id),
-                                article: Some(res.article),
-                                explanation: res.explanation,
-                                suggestion: res.replaced_by.map(|r| format!("Reemplazada por: {r}")),
-                                spij_url: Some(res.spij_url),
-                            }),
-                            ArticleStatus::InForce | ArticleStatus::Unverifiable => {}
-                        }
+                        issues.extend(article_issue(&res, &quote));
                     }
                 }
             }
         }
 
         // 2. Repealed laws cited anywhere in text
-        let mut stmt_rep = self.conn.prepare(
-            "SELECT id, regex, label, replaced_by, spij_id FROM repealed_laws",
-        )?;
-        let rep_rows = stmt_rep.query_map([], |r| {
-            Ok((
-                r.get::<_, String>(0)?,
-                r.get::<_, String>(1)?,
-                r.get::<_, String>(2)?,
-                r.get::<_, String>(3)?,
-                r.get::<_, String>(4)?,
-            ))
-        })?;
-        for row in rep_rows.flatten() {
-            let (id, rx_str, label, replaced_by, spij_id) = row;
-            if let Ok(rx) = Regex::new(&format!("(?i){rx_str}")) {
-                if let Some(m) = rx.find(text) {
-                    issues.push(CitationIssue {
-                        level: "warning".to_string(),
-                        kind: "repealed_law_mention".to_string(),
-                        title: format!("Norma derogada mencionada: {id}"),
-                        quote: m.as_str().to_string(),
-                        law_id: Some(id),
-                        article: None,
-                        explanation: format!("{label} se encuentra derogada."),
-                        suggestion: Some(format!("Norma vigente sustituta: {replaced_by}")),
-                        spij_url: if spij_id.is_empty() {
-                            None
-                        } else {
-                            Some(format!("{SPIJ_BASE}{spij_id}"))
-                        },
-                    });
-                }
-            }
-        }
+        issues.extend(self.repealed_law_mentions(text)?);
 
         // 3. Extinct / renamed Peruvian agencies
         let mut stmt_ag = self.conn.prepare(
@@ -1106,17 +1023,6 @@ impl LexStore {
             }
         }
 
-        let critical_count = issues.iter().filter(|i| i.level == "critical").count();
-        let warning_count = issues.iter().filter(|i| i.level == "warning").count();
-        let live_citations_count = verified
-            .iter()
-            .filter(|v| v.status == ArticleStatus::InForce)
-            .count();
-        let unverifiable_count = verified
-            .iter()
-            .filter(|v| v.status == ArticleStatus::Unverifiable)
-            .count();
-
         let mentions_count = verified.len() + unchecked.len();
         let notice = if !extended {
             None
@@ -1136,19 +1042,192 @@ impl LexStore {
             None
         };
 
-        Ok(VerifyReport {
-            snapshot: meta.snapshot_date,
-            critical_count,
-            warning_count,
-            live_citations_count,
-            unverifiable_count,
-            mentions_count,
-            unchecked_count: unchecked.len(),
-            notice,
-            issues,
-            verified_citations: verified,
-            unchecked,
-        })
+        Ok(build_report(meta.snapshot_date, issues, verified, unchecked, notice))
+    }
+
+    /// One warning per repealed law the text names.
+    fn repealed_law_mentions(&self, text: &str) -> Result<Vec<CitationIssue>> {
+        let mut issues = Vec::new();
+        let mut stmt_rep = self.conn.prepare(
+            "SELECT id, regex, label, replaced_by, spij_id FROM repealed_laws",
+        )?;
+        let rep_rows = stmt_rep.query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, String>(3)?,
+                r.get::<_, String>(4)?,
+            ))
+        })?;
+        for row in rep_rows.flatten() {
+            let (id, rx_str, label, replaced_by, spij_id) = row;
+            if let Ok(rx) = Regex::new(&format!("(?i){rx_str}")) {
+                if let Some(m) = rx.find(text) {
+                    issues.push(CitationIssue {
+                        level: "warning".to_string(),
+                        kind: "repealed_law_mention".to_string(),
+                        title: format!("Norma derogada mencionada: {id}"),
+                        quote: m.as_str().to_string(),
+                        law_id: Some(id),
+                        article: None,
+                        explanation: format!("{label} se encuentra derogada."),
+                        suggestion: Some(format!("Norma vigente sustituta: {replaced_by}")),
+                        spij_url: if spij_id.is_empty() {
+                            None
+                        } else {
+                            Some(format!("{SPIJ_BASE}{spij_id}"))
+                        },
+                    });
+                }
+            }
+        }
+        Ok(issues)
+    }
+
+    /// Verify the citations the caller read from a text, one outcome per citation: each one ends
+    /// up in `verified_citations` or in `unchecked`.
+    ///
+    /// With `text`, every quote must appear in it literally, and lex7 also reads the text on its
+    /// own: a citation it finds that the list left out is verified and marked `source: "text"`,
+    /// and an article mention neither side could place stays in `unchecked`.
+    pub fn verify_citation_list(&self, citations: &[CitedArticle], text: Option<&str>) -> Result<VerifyReport> {
+        let read = self.verify(text.unwrap_or(""), true)?;
+        let mut issues = read.issues;
+        let mut verified = read.verified_citations;
+        for citation in &mut verified {
+            citation.source = Some("text".to_string());
+        }
+        let mut unchecked: Vec<UncheckedMention> = Vec::new();
+        let haystack = text.map(squash);
+        let mut listed: HashSet<(String, String)> = HashSet::new();
+        // Article numbers the list accounts for, whatever became of them.
+        let mut listed_numbers: HashSet<String> = HashSet::new();
+        // The passages the list read, by article: there the caller's reading replaces lex7's own.
+        let mut listed_passages: Vec<(String, String)> = Vec::new();
+
+        for cited in citations {
+            let article = listed_article_key(&cited.article);
+            let quote = cited.quote.trim();
+            let label = if quote.is_empty() {
+                format!("art. {} — {}", cited.article.trim(), cited.law.trim())
+            } else {
+                quote.to_string()
+            };
+            listed_numbers.insert(article.clone());
+            if article.is_empty() {
+                unchecked.push(UncheckedMention { quote: label, reason: "article_ambiguous".to_string() });
+                continue;
+            }
+            // A citation that is not in the document is not verified, however real the article.
+            if let Some(haystack) = &haystack {
+                if quote.is_empty() || !haystack.contains(&squash(quote)) {
+                    unchecked.push(UncheckedMention { quote: label, reason: "quote_not_in_text".to_string() });
+                    continue;
+                }
+            }
+            if !quote.is_empty() {
+                listed_passages.push((article.clone(), squash(quote)));
+            }
+            let law = cited.law.trim();
+            let law = LAW_ABBREVIATIONS
+                .iter()
+                .find(|(abbr, _)| *abbr == law)
+                .map_or(law, |(_, id)| *id);
+            // A name that only resembles a norm of the index is a different norm.
+            let found = match self.confident_norm(law)? {
+                Some(norm) => self.get_article(&norm.id, &article).ok(),
+                None => None,
+            };
+            let Some(res) = found else {
+                // Not a norm of the index; it may still be one known to be repealed.
+                let repealed = self.repealed_law_mentions(law)?.into_iter().next();
+                let reason = if repealed.is_some() { "norm_repealed" } else { "norm_not_in_index" };
+                if let Some(mut issue) = repealed {
+                    if !issues.iter().any(|i| i.kind == issue.kind && i.law_id == issue.law_id) {
+                        issue.quote = label.clone();
+                        issues.push(issue);
+                    }
+                }
+                unchecked.push(UncheckedMention { quote: label, reason: reason.to_string() });
+                continue;
+            };
+            if !listed.insert((res.law_id.clone(), res.article.clone())) {
+                continue;
+            }
+            if let Some(same) = verified
+                .iter_mut()
+                .find(|v| v.law_id == res.law_id && v.article == res.article)
+            {
+                same.source = Some("list".to_string());
+                continue;
+            }
+            issues.extend(article_issue(&res, &label));
+            verified.push(VerifiedCitation {
+                law_id: res.law_id,
+                article: res.article,
+                status: res.status,
+                quote: label,
+                spij_url: res.spij_url,
+                heading: res.heading,
+                source: Some("list".to_string()),
+            });
+        }
+
+        // Where the caller read a passage as another norm, lex7's own reading of it is dropped:
+        // "artículo 5 del Código Procesal Constitucional" may be the 2004 code, not today's.
+        let superseded = |citation: &VerifiedCitation| {
+            let read = squash(&citation.quote);
+            citation.source.as_deref() == Some("text")
+                && listed_passages
+                    .iter()
+                    .any(|(article, passage)| *article == citation.article && (passage.contains(&read) || read.contains(passage)))
+        };
+        let dropped: HashSet<(String, String)> = verified
+            .iter()
+            .filter(|c| superseded(c))
+            .map(|c| (c.law_id.clone(), c.article.clone()))
+            .collect();
+        verified.retain(|c| !dropped.contains(&(c.law_id.clone(), c.article.clone())));
+        issues.retain(|i| match (&i.law_id, &i.article) {
+            (Some(law), Some(article)) => !dropped.contains(&(law.clone(), article.clone())),
+            _ => true,
+        });
+
+        // What lex7 could not place on its own stays listed unless the caller accounted for it.
+        for mention in read.unchecked {
+            let numbers = mention_numbers(&mention.quote);
+            if !numbers.is_empty() && numbers.iter().all(|n| listed_numbers.contains(n)) {
+                continue;
+            }
+            unchecked.push(mention);
+        }
+
+        let left_out = verified.iter().filter(|v| v.source.as_deref() == Some("text")).count();
+        let mut notes: Vec<String> = Vec::new();
+        if text.is_none() {
+            notes.push(
+                "No se envió `text`: no se comprobó que las citas estén en el documento ni que la lista esté completa."
+                    .to_string(),
+            );
+        }
+        if left_out > 0 {
+            notes.push(format!(
+                "lex7 leyó en el texto {left_out} cita(s) que la lista no traía (`source: \"text\"`)."
+            ));
+        }
+        if !unchecked.is_empty() {
+            notes.push(format!(
+                "Sin verificar: {} (ver `unchecked`). Los contadores en cero no significan que el texto esté libre de errores.",
+                unchecked.len()
+            ));
+        }
+        if verified.is_empty() && unchecked.is_empty() {
+            notes.push("No hay ninguna cita verificada. Esto no equivale a un texto sin errores.".to_string());
+        }
+        let notice = if notes.is_empty() { None } else { Some(notes.join(" ")) };
+
+        Ok(build_report(read.snapshot, issues, verified, unchecked, notice))
     }
 
     /// Reads the citations the explicit pattern misses and looks each one up. A mention whose
@@ -1381,6 +1460,100 @@ impl LexStore {
     }
 }
 
+/// The issue a looked-up article raises, if any: it does not exist, or it is repealed.
+fn article_issue(res: &RefCheckResult, quote: &str) -> Option<CitationIssue> {
+    match res.status {
+        ArticleStatus::Missing => Some(CitationIssue {
+            level: "critical".to_string(),
+            kind: "missing_article".to_string(),
+            title: format!("Artículo inexistente: {} art. {}", res.law_id, res.article),
+            quote: quote.to_string(),
+            law_id: Some(res.law_id.clone()),
+            article: Some(res.article.clone()),
+            explanation: res.explanation.clone(),
+            suggestion: Some(if res.reason == "beyond_preliminary_title" {
+                "Verifica el numeral: el Título Preliminar de esta norma es más corto.".to_string()
+            } else {
+                format!(
+                    "Verifica la numeración vigente (último artículo registrado: {}).",
+                    res.max_num
+                )
+            }),
+            spij_url: Some(res.spij_url.clone()),
+        }),
+        ArticleStatus::Repealed => Some(CitationIssue {
+            level: "critical".to_string(),
+            kind: if res.reason == "law_repealed" {
+                "repealed_law_ref".to_string()
+            } else {
+                "repealed_article".to_string()
+            },
+            title: format!("Cita derogada: {} art. {}", res.law_id, res.article),
+            quote: quote.to_string(),
+            law_id: Some(res.law_id.clone()),
+            article: Some(res.article.clone()),
+            explanation: res.explanation.clone(),
+            suggestion: res.replaced_by.as_ref().map(|r| format!("Reemplazada por: {r}")),
+            spij_url: Some(res.spij_url.clone()),
+        }),
+        ArticleStatus::InForce | ArticleStatus::Unverifiable => None,
+    }
+}
+
+fn build_report(
+    snapshot: String,
+    issues: Vec<CitationIssue>,
+    verified: Vec<VerifiedCitation>,
+    unchecked: Vec<UncheckedMention>,
+    notice: Option<String>,
+) -> VerifyReport {
+    VerifyReport {
+        snapshot,
+        critical_count: issues.iter().filter(|i| i.level == "critical").count(),
+        warning_count: issues.iter().filter(|i| i.level == "warning").count(),
+        live_citations_count: verified.iter().filter(|v| v.status == ArticleStatus::InForce).count(),
+        unverifiable_count: verified
+            .iter()
+            .filter(|v| v.status == ArticleStatus::Unverifiable)
+            .count(),
+        mentions_count: verified.len() + unchecked.len(),
+        unchecked_count: unchecked.len(),
+        notice,
+        issues,
+        verified_citations: verified,
+        unchecked,
+    }
+}
+
+/// Lower-cased with every run of whitespace as one space, to compare a quote with its text.
+fn squash(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase()
+}
+
+/// The article a caller named, without its subdivisions: "431.1" and "431, inciso 1" are 431.
+fn listed_article_key(raw: &str) -> String {
+    let key = normalize_art_key(raw);
+    if key.starts_with("TP-") {
+        return key;
+    }
+    static NUMBER: OnceLock<Regex> = OnceLock::new();
+    let number = NUMBER.get_or_init(|| Regex::new(r"\d{1,4}(?:-[A-Z]{1,2}\b)?").expect("article number pattern"));
+    number.find(&key).map_or(key.clone(), |m| m.as_str().to_string())
+}
+
+/// The articles a mention names: "artículos 268, 269 y 270" gives all three.
+fn mention_numbers(quote: &str) -> Vec<String> {
+    let patterns = extended_patterns();
+    let Some(numbers) = patterns.mention.captures(quote).and_then(|cap| cap.name("nums")) else {
+        return Vec::new();
+    };
+    patterns
+        .number
+        .find_iter(numbers.as_str())
+        .map(|number| listed_article_key(number.as_str()))
+        .collect()
+}
+
 enum ExtendedCitation {
     Checked {
         res: Box<RefCheckResult>,
@@ -1427,7 +1600,7 @@ fn extended_patterns() -> &'static ExtendedPatterns {
         // Up to 45 characters of the same sentence may sit in between ("inciso 5,", "inc. 3 del").
         let norm_after = [
             r"^(?P<mid>(?:(?i:incs?|nums?|lits?|ap|p[aá]rr|ord)\.|[^.;\n]){0,45}?)",
-            r"(?:(?i:\b(?:de\s+la\s+|del\s+|de\s+))(?P<law>(?i:",
+            r"(?:(?i:\b(?:de\s+la\s+|del\s+|de\s+)(?:nuev[oa]\s+)?)(?P<law>(?i:",
             LAW_NAMES,
             r"))|(?P<prep>(?i:\b(?:de\s+la\s+|del\s+|de\s+)))?\b(?P<abbr>",
             &abbreviations,

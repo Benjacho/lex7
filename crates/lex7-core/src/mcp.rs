@@ -2,6 +2,7 @@ use std::time::Instant;
 
 use serde_json::{Value, json};
 
+use crate::model::CitedArticle;
 use crate::store::LexStore;
 
 pub const PROTOCOL_VERSION: &str = "2024-11-05";
@@ -219,14 +220,26 @@ pub fn tool_definitions() -> Value {
         {
             "name": "verify_citations",
             "title": "Audit Peruvian Legal Citations",
-            "description": "Deterministically audit Peruvian statutory citations, repealed laws, and extinct public agencies (OSCE, CNM, CONASEV, PROMUDEH, etc.) inside any legal brief, draft, or LLM output. Reads the forms rulings use (art. 431.1 del CPP, arts. 268 y 269 del NCPP). Zero counts do not mean a clean text: `mentions_count` is how many article mentions were found, `unchecked` lists the ones that could not be verified (norm not identified, ambiguous, or outside the index) and `notice` says so in words. Check `unchecked` items one by one with get_article. Case law is not covered.",
+            "description": "Check Peruvian statutory citations against the official consolidated text (SPIJ): does each article exist, is it in force, is the law repealed. YOU read the document and lex7 checks it: pass `citations` with EVERY article the text cites, including the ones written loosely (an abbreviation, a Roman numeral, 'el citado artículo', an article whose law is named sentences earlier), each with the law you read it as, the article, and the literal words of the text. Name the exact norm: when the text means an earlier version or a replaced law, say which one with its number ('Código Procesal Constitucional de 2004, Ley 28237', not just 'Código Procesal Constitucional', which is today's Ley 31307). Pass the full `text` as well: lex7 confirms every quote is really in it, reads it on its own, and reports the citations your list left out (`source: \"text\"`). Every citation comes back either in `verified_citations` (status in_force, repealed, missing or unverifiable, with the article's `heading` so you can confirm it is the provision the text means) or in `unchecked` with a reason: norm_not_in_index, norm_repealed, quote_not_in_text, norm_not_identified, norm_ambiguous, article_ambiguous. Zero counts never mean a clean text: read `notice` and `unchecked`. Also flags repealed laws and extinct agencies (OSCE, CNM, CONASEV) named in the text. Sending only `text` still works, but then lex7 reads citations with fixed patterns and misses unusual forms. Case law (TC, Corte Suprema) is not covered.",
             "annotations": readonly,
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "text": { "type": "string", "description": "Legal text or draft response to audit" }
-                },
-                "required": ["text"]
+                    "citations": {
+                        "type": "array",
+                        "description": "Every article citation you read in the text, one item per cited article",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "law": { "type": "string", "description": "The norm, as written or as you identified it: 'Código Procesal Penal', 'CPP', 'Ley 27444', 'DL-957'" },
+                                "article": { "type": "string", "description": "The article only, without subdivisions: '283', '45-A', 'VI del Título Preliminar'" },
+                                "quote": { "type": "string", "description": "The exact words of the text that carry the citation, copied literally" }
+                            },
+                            "required": ["law", "article", "quote"]
+                        }
+                    },
+                    "text": { "type": "string", "description": "The full legal text the citations come from" }
+                }
             }
         },
         {
@@ -281,11 +294,17 @@ fn dispatch_tool(store: &LexStore, name: &str, args: &Value) -> anyhow::Result<V
             Ok(json!({ "query": query, "count": hits.len(), "hits": hits }))
         }
         "verify_citations" => {
-            let text = args
-                .get("text")
-                .and_then(|v| v.as_str())
-                .ok_or_else(|| anyhow::anyhow!("missing required parameter 'text'"))?;
-            let report = store.verify_citations(text)?;
+            let text = args.get("text").and_then(|v| v.as_str());
+            let report = match args.get("citations") {
+                Some(list) if !list.is_null() => {
+                    let citations: Vec<CitedArticle> = serde_json::from_value(list.clone())
+                        .map_err(|e| anyhow::anyhow!("invalid 'citations': {e}"))?;
+                    store.verify_citation_list(&citations, text)?
+                }
+                _ => store.verify_citations(
+                    text.ok_or_else(|| anyhow::anyhow!("pass 'citations', 'text', or both"))?,
+                )?,
+            };
             Ok(serde_json::to_value(report)?)
         }
         "query_congreso" => {

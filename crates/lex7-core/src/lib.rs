@@ -337,6 +337,128 @@ mod tests {
         let _ = std::fs::remove_file(db_path);
     }
 
+    fn listed(law: &str, article: &str, quote: &str) -> crate::CitedArticle {
+        crate::CitedArticle {
+            law: law.to_string(),
+            article: article.to_string(),
+            quote: quote.to_string(),
+        }
+    }
+
+    #[test]
+    fn verifies_the_citations_a_reader_lists() {
+        let (store, db_path) = build_test_store("listed");
+        let text = "La variación se rige por el artículo 255.2 concordante con el artículo 283 del Código \
+                    Procesal Penal. Según el numeral VI del Título Preliminar del Código adjetivo \
+                    constitucional, la sentencia no es vinculante. Véase el art. 5 de la Ley 28677 y el \
+                    artículo 12 de la ley de la materia. Además, el art. 9999 del CPP.";
+        let report = store
+            .verify_citation_list(
+                &[
+                    listed("Código Procesal Penal", "283", "artículo 283 del Código Procesal Penal"),
+                    // A form no pattern reads: the reader names the norm.
+                    listed(
+                        "Nuevo Código Procesal Constitucional",
+                        "VI del Título Preliminar",
+                        "numeral VI del Título Preliminar del Código adjetivo constitucional",
+                    ),
+                    listed("Ley 28677", "5", "art. 5 de la Ley 28677"),
+                    // Not in the document.
+                    listed("Código Civil", "1969", "artículo 1969 del Código Civil"),
+                    listed("CPP", "9999", "art. 9999 del CPP"),
+                ],
+                Some(text),
+            )
+            .unwrap();
+
+        let by_source = |source: &str| -> Vec<(&str, &str)> {
+            let mut found: Vec<(&str, &str)> = report
+                .verified_citations
+                .iter()
+                .filter(|c| c.source.as_deref() == Some(source))
+                .map(|c| (c.law_id.as_str(), c.article.as_str()))
+                .collect();
+            found.sort();
+            found
+        };
+        assert_eq!(
+            by_source("list"),
+            vec![("DL-957", "283"), ("DL-957", "9999"), ("LEY-31307", "TP-VI")]
+        );
+        // The list left article 255 out: lex7 read it from the text and says so.
+        assert_eq!(by_source("text"), vec![("DL-957", "255")]);
+        assert!(report.notice.as_deref().unwrap_or("").contains("1 cita(s)"));
+
+        // The article's own title comes back, to tell a right number in the wrong norm.
+        let tp = report.verified_citations.iter().find(|c| c.article == "TP-VI").unwrap();
+        assert_eq!(tp.heading.as_deref(), Some("Artículo TP-VI"));
+
+        assert_eq!(report.critical_count, 1);
+        assert_eq!(report.issues[0].article.as_deref(), Some("9999"));
+
+        let mut reasons: Vec<(&str, &str)> = report
+            .unchecked
+            .iter()
+            .map(|u| (u.reason.as_str(), u.quote.as_str()))
+            .collect();
+        reasons.sort();
+        assert_eq!(reasons.len(), 3, "unchecked: {:?}", report.unchecked);
+        assert_eq!(reasons[0], ("norm_not_identified", "artículo 12 de la ley de la materia. Además, el"));
+        assert_eq!(reasons[1], ("norm_not_in_index", "art. 5 de la Ley 28677"));
+        assert_eq!(reasons[2], ("quote_not_in_text", "artículo 1969 del Código Civil"));
+
+        // A norm the index does not hold is never taken for one with a similar name, and where
+        // the reader and lex7 read the same passage differently, the reader's norm stands.
+        let text = "Según el artículo 155-E de la Ley Orgánica del Poder Judicial y el artículo 5 del \
+                    Código Procesal Constitucional, vigente al interponerse la demanda, hoy regulado en \
+                    el artículo 7 del Nuevo Código Procesal Constitucional.";
+        let report = store
+            .verify_citation_list(
+                &[
+                    listed(
+                        "Ley Orgánica del Poder Judicial",
+                        "155-E",
+                        "artículo 155-E de la Ley Orgánica del Poder Judicial",
+                    ),
+                    listed(
+                        "Código Procesal Constitucional de 2004, Ley 28237",
+                        "5",
+                        "artículo 5 del Código Procesal Constitucional",
+                    ),
+                    listed(
+                        "Nuevo Código Procesal Constitucional",
+                        "7",
+                        "artículo 7 del Nuevo Código Procesal Constitucional",
+                    ),
+                ],
+                Some(text),
+            )
+            .unwrap();
+        assert_eq!(cited(&report), vec![("LEY-31307", "7")]);
+        assert_eq!(report.critical_count, 0, "unexpected issues: {:?}", report.issues);
+        let mut reasons: Vec<&str> = report.unchecked.iter().map(|u| u.reason.as_str()).collect();
+        reasons.sort();
+        assert_eq!(reasons, vec!["norm_not_in_index", "norm_repealed"]);
+        assert!(
+            report
+                .issues
+                .iter()
+                .any(|i| i.kind == "repealed_law_mention" && i.law_id.as_deref() == Some("LEY-28237"))
+        );
+        // Read without a list, the same passage is taken for today's code.
+        let alone = store.verify_citations(text).unwrap();
+        assert_eq!(cited(&alone), vec![("LEY-31307", "5"), ("LEY-31307", "7")]);
+
+        // Without the text nothing can be cross-checked, and the report says so.
+        let report = store
+            .verify_citation_list(&[listed("CPP", "283", "")], None)
+            .unwrap();
+        assert_eq!(cited(&report), vec![("DL-957", "283")]);
+        assert!(report.notice.as_deref().unwrap_or("").contains("No se envió `text`"));
+
+        let _ = std::fs::remove_file(db_path);
+    }
+
     #[test]
     fn the_benchmark_grader_keeps_its_preregistered_reading() {
         let (store, db_path) = build_test_store("prereg");

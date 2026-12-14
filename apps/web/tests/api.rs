@@ -58,6 +58,42 @@ async fn the_mcp_verifier_says_which_citations_it_could_not_check(app: Applicati
 }
 
 #[laravel::test]
+async fn the_mcp_verifier_checks_the_citations_the_model_lists(app: Application) {
+    app.post("/api/mcp")
+        .json(json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {
+                "name": "verify_citations",
+                "arguments": {
+                    "text": "Rige el artículo 255.2 concordante con el artículo 283 del Código Procesal Penal.",
+                    "citations": [
+                        { "law": "CPP", "article": "283", "quote": "artículo 283 del Código Procesal Penal" },
+                        { "law": "Código Civil", "article": "1969", "quote": "artículo 1969 del Código Civil" }
+                    ]
+                }
+            }
+        }))
+        .await
+        .assert_ok()
+        .assert_json_path("result.isError", false)
+        .assert_json_path_where("result.content.0.text", |text: String| {
+            let report: serde_json::Value = serde_json::from_str(&text).unwrap();
+            let verified = report["verified_citations"].as_array().unwrap();
+            let source_of = |article: &str| {
+                verified
+                    .iter()
+                    .find(|c| c["article"] == article)
+                    .map(|c| c["source"].clone())
+            };
+            source_of("283") == Some(json!("list"))
+                && source_of("255") == Some(json!("text"))
+                && report["unchecked"][0]["reason"] == "quote_not_in_text"
+        });
+}
+
+#[laravel::test]
 async fn the_hosted_mcp_endpoint_lists_and_calls_lex7_tools(app: Application) {
     app.post("/api/mcp")
         .json(json!({

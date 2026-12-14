@@ -36,7 +36,7 @@ fn print_usage() {
            lex7-mcp ingest   --snapshot <DIR> --out <DB> [--articles <JSONL>]\n\
            lex7-mcp serve    --db <DB>\n\
            lex7-mcp ref      --db <DB> <LAW> <ARTICLE>\n\
-           lex7-mcp verify   --db <DB> <FILE|->\n\
+           lex7-mcp verify   --db <DB> [--citations <JSON>] <FILE|->\n\
            lex7-mcp congreso --db <DB> [--pl <ID>] [--law <LAW>] [--query <Q>]",
         env!("CARGO_PKG_VERSION")
     );
@@ -153,7 +153,8 @@ fn cmd_ref(args: &[String]) -> Result<()> {
 
 fn cmd_verify(args: &[String]) -> Result<()> {
     let db = flag_value(args, "--db").unwrap_or_else(|| "data/lex7.sqlite".to_string());
-    let pos = positional_args(args, &["--db"]);
+    let citations = flag_value(args, "--citations");
+    let pos = positional_args(args, &["--db", "--citations"]);
     let target = pos
         .first()
         .map(|s| s.as_str())
@@ -168,7 +169,13 @@ fn cmd_verify(args: &[String]) -> Result<()> {
     };
 
     let store = LexStore::open(&db)?;
-    let report = store.verify_citations(&text)?;
+    let report = match citations {
+        Some(path) => {
+            let list: Vec<lex7_core::CitedArticle> = serde_json::from_str(&std::fs::read_to_string(&path)?)?;
+            store.verify_citation_list(&list, Some(&text))?
+        }
+        None => store.verify_citations(&text)?,
+    };
     println!("{}", serde_json::to_string_pretty(&report)?);
     Ok(())
 }

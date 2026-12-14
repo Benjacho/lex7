@@ -105,13 +105,33 @@ pub struct VerifiedCitation {
     pub status: ArticleStatus,
     pub quote: String,
     pub spij_url: String,
+    /// The article's own title, so the reader can tell it is the provision the text means.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub heading: Option<String>,
+    /// When the caller sent a list of citations: `list` if it named this one, `text` if lex7
+    /// read it from the text and the list left it out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+}
+
+/// A citation as the caller read it from a text.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CitedArticle {
+    /// The norm, as a name, an abbreviation or an id: "Código Procesal Penal", "CPP", "DL-957".
+    pub law: String,
+    /// The article: "283", "431.1", "45-A", "VI del Título Preliminar".
+    pub article: String,
+    /// The words of the text that carry the citation, copied literally.
+    #[serde(default)]
+    pub quote: String,
 }
 
 /// An article the text mentions that the verifier could not check.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct UncheckedMention {
     pub quote: String,
-    /// `norm_not_identified`, `norm_ambiguous`, `article_ambiguous` or `norm_not_in_index`.
+    /// `norm_not_identified`, `norm_ambiguous`, `article_ambiguous`, `norm_not_in_index`,
+    /// `norm_repealed` or `quote_not_in_text`.
     pub reason: String,
 }
 
