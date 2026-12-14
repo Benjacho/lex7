@@ -6,6 +6,10 @@
 # commit of it. The articles come from that tag's release; a commit has no release, so set
 # ARTICLES_URL and ARTICLES_SHA256 to say where they are. Writes <out-dir>/lex7.sqlite and
 # <out-dir>/meta.json.
+#
+# CATALOG_DIR, when set, is the directory scripts/spij-catalog.py wrote: the index then also
+# holds every norm SPIJ lists, so it can tell a norm it has no text for from one that does not
+# exist.
 set -euo pipefail
 
 REF="${1:?usage: build-index.sh <leyes-pe-ref> <out-dir>}"
@@ -49,4 +53,16 @@ for file in \
   curl -fsSL --retry 3 -o "$SNAP/$(basename "$file")" "$RAW/$file"
 done
 
-$LEX7_MCP ingest --snapshot "$SNAP" --articles "$ARTICLES" --out "$OUT/lex7.sqlite" | tee "$OUT/meta.json"
+CATALOG_ARGS=()
+if [ -n "${CATALOG_DIR:-}" ]; then
+  expected="$(grep -o '"sha256": *"[0-9a-f]*"' "$CATALOG_DIR/spij-catalog.manifest.json" | grep -o '[0-9a-f]\{64\}')"
+  actual="$(sha256_of "$CATALOG_DIR/spij-catalog.jsonl")"
+  if [ -z "$expected" ] || [ "$actual" != "$expected" ]; then
+    echo "Checksum mismatch for the norm catalog: its manifest says '${expected}', got $actual" >&2
+    exit 1
+  fi
+  CATALOG_ARGS=(--catalog "$CATALOG_DIR")
+fi
+
+$LEX7_MCP ingest --snapshot "$SNAP" --articles "$ARTICLES" ${CATALOG_ARGS[@]+"${CATALOG_ARGS[@]}"} \
+  --out "$OUT/lex7.sqlite" | tee "$OUT/meta.json"

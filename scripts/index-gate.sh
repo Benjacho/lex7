@@ -3,8 +3,9 @@
 # Usage: scripts/index-gate.sh <index.sqlite> <meta.json>
 #
 # Checks that the article count did not drop below the pinned index, that every article in
-# data/index-required.txt resolves as in force, and that the preregistered benchmark still
-# regenerates byte-identical. ALLOW_BENCHMARK_DRIFT=1 turns the last check into a warning.
+# data/index-required.txt resolves as in force, that the norm catalog (when the index has one)
+# holds what SPIJ declared, and that the preregistered benchmark still regenerates
+# byte-identical. ALLOW_BENCHMARK_DRIFT=1 turns the last check into a warning.
 set -euo pipefail
 
 DB="${1:?usage: index-gate.sh <index.sqlite> <meta.json>}"
@@ -37,6 +38,14 @@ while read -r law article; do
     fail "$law $article is missing from the index"
   fi
 done < "$ROOT_DIR/data/index-required.txt"
+
+if problem="$($LEX7_MCP coverage --db "$DB" --check 2>&1 > /dev/null)"; then
+  pass "norm catalog holds what SPIJ declared and counts every indexed norm"
+elif echo "$problem" | grep -q "without a norm catalog"; then
+  echo "skip  this index has no norm catalog"
+else
+  fail "$problem"
+fi
 
 BENCH_OUT="$(mktemp -d)"
 trap 'rm -rf "$BENCH_OUT"' EXIT
